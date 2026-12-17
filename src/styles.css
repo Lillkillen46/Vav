@@ -798,3 +798,99 @@ body { font-size: 13px; letter-spacing: -0.003em; }
 .focus-cell { border-radius: 12px; border-color: color-mix(in srgb, var(--k-text) 9%, var(--k-raised)); box-shadow: 0 10px 28px -16px rgb(0 0 0 / .7); }
 .home-view h1 { font-size: 28px; }
 .wall-tile { border-radius: 12px; border-color: color-mix(in srgb, var(--k-text) 9%, var(--k-raised)); }
+
+/* =====================================================================
+   PASS 3 – modernare: glas, ljuskanter, glöd, mjuka rörelser
+   ===================================================================== */
+:root {
+  --glass: color-mix(in srgb, var(--k-overlay) 74%, transparent);
+  --glass-line: rgb(255 255 255 / .085);
+  --hi: inset 0 1px 0 rgb(255 255 255 / .045);
+  --lift: 0 24px 48px -28px rgb(0 0 0 / .85), 0 2px 6px -2px rgb(0 0 0 / .35);
+  --accent-grad: linear-gradient(180deg, color-mix(in srgb, var(--k-accent) 82%, #fff), var(--k-accent) 55%, color-mix(in srgb, var(--k-accent) 85%, #000));
+}
+:root[data-mode="light"] { --glass: color-mix(in srgb, #fff 78%, transparent); --glass-line: rgb(0 0 0 / .08); --hi: inset 0 1px 0 rgb(255 255 255 / .8); --lift: 0 18px 40px -24px rgb(0 0 0 / .25); }
+body { font-feature-settings: 'cv05', 'cv08', 'cv11', 'ss03'; letter-spacing: -0.011em; }
+h1, h2, h3, .brand, .chat-title, .kcard-title, .frame-label { letter-spacing: -0.02em; }
+
+/* Glasade ytor */
+.popover, .card-toolbar, .rb-group, .multi-bar, .update-pill, .toast, .mention-pop {
+  background: var(--glass) !important; border: 1px solid var(--glass-line) !important;
+  backdrop-filter: blur(18px) saturate(1.5); -webkit-backdrop-filter: blur(18px) saturate(1.5);
+  box-shadow: var(--hi), 0 20px 50px -20px rgb(0 0 0 / .75) !important;
+}
+.popover { border-radius: 13px; }
+.card-toolbar { border-radius: 12px; padding: 4px; animation: tb-in .16s var(--ease); }
+@keyframes tb-in { from { opacity: 0; transform: translateY(4px); } }
+.rb-group { border-radius: 12px; padding: 4px; }
+.rightbar button, .card-toolbar button { transition: background .12s, color .12s, transform .12s; }
+.rightbar button:active, .card-toolbar button:active { transform: scale(.94); }
+.minimap { background: var(--glass) !important; border: 1px solid var(--glass-line) !important; backdrop-filter: blur(14px); border-radius: 12px; }
+
+/* Canvasen: diskret ljus uppifrån */
+.content { background: radial-gradient(1400px 700px at 50% -20%, color-mix(in srgb, var(--k-accent) 5%, transparent), transparent 65%), var(--k-canvas); }
+
+/* Kort med ljuskant och djup */
+.kcard { border-radius: 14px; border: 1px solid rgb(255 255 255 / .07); box-shadow: var(--hi), var(--lift); transition: border-color .18s, box-shadow .18s, transform .18s; }
+:root[data-mode="light"] .kcard { border-color: rgb(0 0 0 / .09); }
+.react-flow__node:not(.dragging) .kcard:hover { border-color: rgb(255 255 255 / .11); }
+.kcard.sel { border-color: var(--k-accent); box-shadow: var(--hi), 0 0 0 1px var(--k-accent), 0 0 0 5px color-mix(in srgb, var(--k-accent) 16%, transparent), 0 24px 50px -24px rgb(0 0 0 / .8); }
+.react-flow__node { animation: node-in .22s var(--ease); }
+@keyframes node-in { from { opacity: 0; transform: scale(.985); } }
+.react-flow__node.dragging .kcard { box-shadow: var(--hi), 0 36px 70px -30px rgb(0 0 0 / .9); }
+
+/* Kort som jobbar: en ljusstrimma som vandrar runt kanten */
+@property --sweep { syntax: '<angle>'; inherits: false; initial-value: 0deg; }
+.kcard.is-working::before { content: ''; position: absolute; inset: -1px; border-radius: 15px; padding: 1px; pointer-events: none; z-index: 2;
+  background: conic-gradient(from var(--sweep), transparent 0 70%, color-mix(in srgb, var(--k-accent) 90%, #fff) 85%, transparent 100%);
+  -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0); -webkit-mask-composite: xor; mask-composite: exclude;
+  animation: sweep 2.6s linear infinite; }
+@keyframes sweep { to { --sweep: 360deg; } }
+.kcard.is-working { box-shadow: var(--hi), var(--lift), 0 0 34px -12px color-mix(in srgb, var(--k-accent) 55%, transparent); }
+:root[data-motion="reduced"] .kcard.is-working::before { animation: none; }
+
+/* Chatt */
+.chat-head { height: 40px; }
+.status-dot.working { box-shadow: 0 0 8px var(--k-accent); }
+.status-dot.done { box-shadow: 0 0 6px color-mix(in srgb, var(--k-accent) 60%, transparent); }
+.messages { font-size: calc(14px * var(--card-zoom, 1) * var(--chat-scale, 1)); line-height: 1.58; gap: 16px; padding: 6px 18px 14px; }
+.bubble { border-radius: 14px 14px 5px 14px; background: linear-gradient(180deg, rgb(255 255 255 / .085), rgb(255 255 255 / .06)); box-shadow: var(--hi); padding: 9px 14px; }
+:root[data-mode="light"] .bubble { background: rgb(0 0 0 / .05); }
+.kcard.tinted .bubble { background: linear-gradient(180deg, color-mix(in srgb, var(--tint-c) 26%, transparent), color-mix(in srgb, var(--tint-c) 18%, transparent)); }
+.composer { border-radius: 14px; margin: 0 12px 12px; background: linear-gradient(180deg, rgb(255 255 255 / .05), rgb(255 255 255 / .03)); border: 1px solid rgb(255 255 255 / .08); box-shadow: var(--hi); transition: border-color .15s, box-shadow .15s; }
+:root[data-mode="light"] .composer { background: rgb(0 0 0 / .035); border-color: rgb(0 0 0 / .08); }
+.composer:focus-within { border-color: color-mix(in srgb, var(--k-accent) 60%, transparent); box-shadow: var(--hi), 0 0 0 4px color-mix(in srgb, var(--k-accent) 14%, transparent); }
+.send-btn { border-radius: 10px; width: 32px; height: 32px; background: var(--accent-grad); box-shadow: inset 0 1px 0 rgb(255 255 255 / .25), 0 6px 16px -6px color-mix(in srgb, var(--k-accent) 80%, transparent); transition: transform .12s, filter .12s; }
+.send-btn:hover:not(:disabled) { filter: brightness(1.08); transform: translateY(-1px); }
+.send-btn:disabled { background: rgb(255 255 255 / .07); box-shadow: none; }
+.send-btn.stop { background: linear-gradient(180deg, #ff6b75, #e5484d); box-shadow: 0 6px 16px -6px #e5484d; }
+.model-btn, .cbtn, .prov-btn, .folder-chip { transition: background .12s, color .12s; }
+.steps-head { padding: 2px 0; }
+.working-line { padding: 2px 0; }
+.pulse-dot { box-shadow: 0 0 8px var(--k-accent); }
+
+/* Flikar och sidopanel */
+.tab { transition: background .14s, color .14s; }
+.tab.active { background: linear-gradient(180deg, rgb(255 255 255 / .075), rgb(255 255 255 / .05)); box-shadow: var(--hi); }
+:root[data-mode="light"] .tab.active { background: #fff; box-shadow: 0 1px 3px rgb(0 0 0 / .08); }
+.tab-count { background: var(--accent-grad); box-shadow: 0 2px 8px -2px color-mix(in srgb, var(--k-accent) 70%, transparent); }
+.tree-row { transition: background .12s, color .12s; }
+.tree-row.active { background: linear-gradient(90deg, rgb(255 255 255 / .09), rgb(255 255 255 / .06)); box-shadow: var(--hi); }
+.side-search { transition: border-color .15s, background .15s; }
+.side-search:hover { border-color: rgb(255 255 255 / .12); }
+.brand-mark { box-shadow: 0 0 16px -2px color-mix(in srgb, var(--k-accent) 70%, transparent), inset 0 1px 0 rgb(255 255 255 / .35); }
+
+/* Ramar */
+.frame { border-radius: 20px; background: linear-gradient(180deg, rgb(255 255 255 / .03), rgb(255 255 255 / .018)); border: 1px solid rgb(255 255 255 / .07); box-shadow: var(--hi); }
+.frame-label { font-size: 15px; color: var(--k-text); }
+
+/* Knappar och fält */
+.btn.primary, .sbtn.primary-s, .multi-bar button, .update-pill button:not(.x) { background: var(--accent-grad); box-shadow: inset 0 1px 0 rgb(255 255 255 / .22), 0 6px 16px -8px var(--k-accent); }
+.toggle.on { background: var(--accent-grad); box-shadow: inset 0 1px 0 rgb(255 255 255 / .2); }
+.toggle span { box-shadow: 0 1px 3px rgb(0 0 0 / .35); }
+.modal { border-radius: 16px; box-shadow: var(--hi), 0 40px 100px -30px rgb(0 0 0 / .85); }
+.modal-back { backdrop-filter: blur(6px) saturate(1.2); background: rgb(0 0 0 / .5); }
+.settings-modal .sg-card { box-shadow: var(--hi); border-radius: 14px; }
+.wall-tile, .focus-cell { border-radius: 14px; box-shadow: var(--hi), var(--lift); border-color: rgb(255 255 255 / .07); }
+::-webkit-scrollbar { width: 8px; height: 8px; }
+::-webkit-scrollbar-thumb { background: rgb(255 255 255 / .08); border-radius: 8px; border: 2px solid transparent; background-clip: padding-box; }

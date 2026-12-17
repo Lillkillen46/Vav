@@ -150,7 +150,7 @@ function Inner({ path }) {
         onEdgesChange={(c) => onEdgesChange(path, c)}
         onConnect={(c) => connect(path, c)}
         onMoveEnd={(_e, vp) => setViewport(path, vp)}
-        defaultViewport={canvas.viewport || { x: 80, y: 60, zoom: 0.9 }}
+        defaultViewport={canvas.viewport || { x: 90, y: 70, zoom: 1 }}
         fitView={!canvas.viewport && canvas.nodes.length > 0}
         minZoom={0.1} maxZoom={2}
         onPaneContextMenu={onPaneContext}

@@ -356,7 +356,7 @@ export const useStore = create((set, get) => ({
       const chat = newChat({ provider: prov, title: extra.title || pname, ...extra });
       await api.vault.write(file, chatToFile(chat));
       set({ chats: { ...get().chats, [file]: chat } });
-      node = { id, type: 'chat', position, width: 440, height: 540, data: { file } };
+      node = { id, type: 'chat', position, width: 460, height: 580, data: { file } };
     } else if (type === 'note') {
       const file = await uniquePath(`${d}/${safeName(extra.title || 'Anteckning')}.md`, get().files);
       await api.vault.write(file, extra.text || '');
