@@ -1,0 +1,202 @@
+import { useMemo, useState } from 'react';
+import ReactMarkdown from 'react-markdown';
+import remarkGfm from 'remark-gfm';
+import { useStore } from '../store.js';
+import ChatPanel, { StatusPill } from './ChatPanel.jsx';
+import { CardFrame } from './Nodes.jsx';
+import { I, ProviderDot } from './Icons.jsx';
+import { Popover, MenuItem, prompt2 } from './ui.jsx';
+import { base, ext, projectOf } from '../formats.js';
+
+const TAB_ICON = { home: I.home, canvas: I.canvas, focus: I.focus, note: I.note, chat: I.chat, card: I.card };
+
+export function TabBar() {
+  const tabs = useStore((s) => s.meta.tabs);
+  const active = useStore((s) => s.meta.active);
+  const chats = useStore((s) => s.chats);
+  const openTab = useStore((s) => s.openTab);
+  const closeTab = useStore((s) => s.closeTab);
+  const moveTab = useStore((s) => s.moveTab);
+  const newCanvas = useStore((s) => s.newCanvas);
+  const [drag, setDrag] = useState(null);
+  const countFor = (t) => {
+    if (t.kind !== 'focus') return null;
+    const f = useStore.getState().focus[t.path];
+    return f?.items?.length || null;
+  };
+  return (
+    <div className="tabbar drag-region">
+      {tabs.map((t, i) => {
+        const Icon = TAB_ICON[t.kind] || I.canvas;
+        const working = t.kind === 'chat' && chats[t.path]?.status === 'working';
+        const n = countFor(t);
+        return (
+          <div key={t.path} draggable={t.kind !== 'home'}
+            onDragStart={() => setDrag(i)} onDragOver={(e) => e.preventDefault()} onDrop={() => { if (drag != null && drag !== i) moveTab(drag, i); setDrag(null); }}
+            className={`tab no-drag${active === t.path ? ' active' : ''}${t.kind === 'home' ? ' pinned' : ''}`}
+            onClick={() => openTab(t)} onAuxClick={(e) => e.button === 1 && closeTab(t.path)}>
+            <Icon size={13} />
+            {t.kind !== 'home' && <span className="tab-name">{t.kind === 'chat' ? chats[t.path]?.title || base(t.path) : base(t.path)}</span>}
+            {t.kind === 'home' && <span className="tab-name">Översikt</span>}
+            {n != null && <span className="tab-count">{n}</span>}
+            {working && <span className="spin small" />}
+            {t.kind !== 'home' && <button className="tab-x" onClick={(e) => { e.stopPropagation(); closeTab(t.path); }}><I.x size={11} /></button>}
+          </div>
+        );
+      })}
+      <button className="tab-new no-drag" title="Ny canvas" onClick={() => {
+        const a = useStore.getState().meta.active;
+        const d = a !== 'home' ? projectOf(a) : useStore.getState().projectDirs()[0];
+        if (d) newCanvas(d);
+      }}><I.plus size={13} /></button>
+      <div className="grow" />
+    </div>
+  );
+}
+
+// ---------------- Översikt (alltid första fliken) ----------------
+export function HomeView() {
+  const chats = useStore((s) => s.chats);
+  const canvases = useStore((s) => s.canvases);
+  const openTab = useStore((s) => s.openTab);
+  const setUi = useStore((s) => s.setUi);
+  const providers = useStore((s) => s.providers);
+  const list = Object.entries(chats).sort((a, b) => (b[1].status === 'working') - (a[1].status === 'working') || (b[1].finishedAt || b[1].created || 0) - (a[1].finishedAt || a[1].created || 0));
+  const working = list.filter(([, c]) => c.status === 'working').length;
+  const ready = providers.filter((p) => p.ready);
+  const open = (p) => {
+    const cp = Object.keys(canvases).find((k) => canvases[k].nodes.some((n) => n.data?.file === p));
+    if (cp) { openTab({ kind: 'canvas', path: cp }); setUi({ focusOn: { canvas: cp, file: p, t: Date.now() } }); } else openTab({ kind: 'chat', path: p });
+  };
+  return (
+    <div className="home-view nowheel">
+      <div className="home-head">
+        <h1>Översikt</h1>
+        <div className="home-stats">
+          <span><b>{working}</b> jobbar</span><span><b>{list.length}</b> chattar</span><span><b>{ready.length}</b> AI redo</span>
+        </div>
+      </div>
+      <div className="home-providers">
+        {providers.map((p) => (
+          <span key={p.id} className={`prov-chip${p.ready ? ' ok' : ''}`} title={p.ready ? p.note : p.reason}><ProviderDot id={p.id} size={12} />{p.name}</span>
+        ))}
+      </div>
+      <div className="wall">
+        {list.map(([p, c]) => {
+          const lastA = [...c.messages].reverse().find((m) => m.role === 'assistant');
+          return (
+            <div key={p} className={`wall-tile${c.status === 'working' ? ' is-working' : ''}`} onClick={() => open(p)}>
+              <div className="wt-head"><ProviderDot id={c.provider} /><b>{c.title}</b><div className="grow" /><StatusPill chat={c} /></div>
+              <div className="wt-proj">{projectOf(p)}</div>
+              <div className="wt-body">{(lastA?.text || lastA?.error || 'Inget svar än').slice(-400)}</div>
+            </div>
+          );
+        })}
+        {!list.length && <div className="center-msg">Inga chattar än. Öppna en canvas och lägg till en chatt.</div>}
+      </div>
+    </div>
+  );
+}
+
+// ---------------- Fokusvy ----------------
+const LAYOUTS = [['grid', 'Rutnät'], ['stage', 'Scen'], ['strip', 'Remsa'], ['wall', 'Vägg']];
+export function FocusView({ path }) {
+  const f = useStore((s) => s.focus[path]);
+  const chats = useStore((s) => s.chats);
+  const files = useStore((s) => s.files);
+  const setFocus = useStore((s) => s.setFocus);
+  const [add, setAdd] = useState(null);
+  const [stage, setStage] = useState(0);
+  if (!f) return <div className="center-msg">Fokusvyn hittades inte</div>;
+  const items = f.items.filter((p) => chats[p]);
+  const d = projectOf(path);
+  const candidates = files.filter((x) => !x.dir && ext(x.path) === '.chat' && !f.items.includes(x.path));
+  const remove = (p) => setFocus(path, { items: f.items.filter((x) => x !== p) });
+  const Cell = ({ p }) => (
+    <div className="focus-cell">
+      <button className="focus-x" title="Ta bort ur fokus" onClick={() => remove(p)}><I.x size={11} /></button>
+      <ChatPanel path={p} />
+    </div>
+  );
+  return (
+    <div className="focus-view">
+      <div className="focus-bar">
+        <I.focus /><b>{f.name || base(path)}</b>
+        <div className="seg">
+          {LAYOUTS.map(([id, label]) => <button key={id} className={f.layout === id ? 'on' : ''} onClick={() => setFocus(path, { layout: id })}>{label}</button>)}
+        </div>
+        <div className="grow" />
+        <button className="btn ghost" onClick={(e) => setAdd(e.currentTarget)}><I.plus /> Lägg till chatt</button>
+        {add && (
+          <Popover anchor={add} onClose={() => setAdd(null)} width={300} align="right">
+            <div className="menu-scroll">
+              {candidates.sort((a, b) => (projectOf(a.path) === d ? -1 : 1) - (projectOf(b.path) === d ? -1 : 1)).map((x) => (
+                <MenuItem key={x.path} icon={<ProviderDot id={chats[x.path]?.provider} size={12} />} hint={projectOf(x.path)} onClick={() => { setFocus(path, { items: [...f.items, x.path] }); setAdd(null); }}>{chats[x.path]?.title || base(x.path)}</MenuItem>
+              ))}
+              {!candidates.length && <div className="menu-empty">Inga fler chattar</div>}
+            </div>
+          </Popover>
+        )}
+      </div>
+      {!items.length && <div className="center-msg">Tom fokusvy. Markera chattar på en canvas och klicka Fokus, eller lägg till här.</div>}
+      {f.layout === 'grid' && <div className="focus-grid" style={{ gridTemplateColumns: `repeat(${Math.min(items.length, items.length > 4 ? 3 : 2) || 1}, 1fr)` }}>{items.map((p) => <Cell key={p} p={p} />)}</div>}
+      {f.layout === 'stage' && items.length > 0 && (
+        <div className="focus-stage">
+          <div className="stage-main"><Cell p={items[Math.min(stage, items.length - 1)]} /></div>
+          <div className="stage-side">{items.map((p, i) => i !== Math.min(stage, items.length - 1) && (
+            <div key={p} className="stage-thumb" onClick={() => setStage(i)}><ChatPanel path={p} compact /></div>
+          ))}</div>
+        </div>
+      )}
+      {f.layout === 'strip' && <div className="focus-strip nowheel">{items.map((p) => <div key={p} className="strip-col"><Cell p={p} /></div>)}</div>}
+      {f.layout === 'wall' && (
+        <div className="wall pad">
+          {items.map((p) => {
+            const c = chats[p];
+            const lastA = [...c.messages].reverse().find((m) => m.role === 'assistant');
+            return (
+              <div key={p} className={`wall-tile${c.status === 'working' ? ' is-working' : ''}`} onClick={() => { setFocus(path, { layout: 'stage' }); setStage(items.indexOf(p)); }}>
+                <div className="wt-head"><ProviderDot id={c.provider} /><b>{c.title}</b><div className="grow" /><StatusPill chat={c} /></div>
+                <div className="wt-body">{(lastA?.text || lastA?.error || '…').slice(-500)}</div>
+              </div>
+            );
+          })}
+        </div>
+      )}
+    </div>
+  );
+}
+
+// ---------------- Anteckning i egen flik ----------------
+export function NoteView({ path }) {
+  const text = useStore((s) => s.notes[path]);
+  const setNote = useStore((s) => s.setNote);
+  const [preview, setPreview] = useState(false);
+  const words = (text || '').trim().split(/\s+/).filter(Boolean).length;
+  return (
+    <div className="doc-view">
+      <div className="doc-bar">
+        <I.note /><b>{base(path)}</b><span className="faint">{words} ord</span>
+        <div className="grow" />
+        <div className="seg"><button className={!preview ? 'on' : ''} onClick={() => setPreview(false)}>Skriv</button><button className={preview ? 'on' : ''} onClick={() => setPreview(true)}>Läs</button></div>
+      </div>
+      {preview
+        ? <div className="doc-body md"><ReactMarkdown remarkPlugins={[remarkGfm]}>{text || ''}</ReactMarkdown></div>
+        : <textarea className="doc-edit" value={text ?? ''} onChange={(e) => setNote(path, e.target.value)} placeholder="Skriv i Markdown…" />}
+    </div>
+  );
+}
+
+export function ChatTab({ path }) {
+  return <div className="chat-tab"><ChatPanel path={path} /></div>;
+}
+
+export function CardTab({ path }) {
+  const [k, setK] = useState(0);
+  return (
+    <div className="doc-view">
+      <div className="doc-bar"><I.card /><b>{base(path)}</b><div className="grow" /><button className="icon-btn" onClick={() => setK(k + 1)}><I.reload /></button></div>
+      <div className="card-tab-body"><CardFrame file={path} reloadKey={k} /></div>
+    </div>
+  );
+}

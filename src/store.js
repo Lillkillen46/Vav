@@ -1,0 +1,563 @@
+import { create } from 'zustand';
+import { applyNodeChanges, applyEdgeChanges } from '@xyflow/react';
+import {
+  uid, ext, base, dir, projectOf, safeName, canvasFromFile, canvasToFile, newChat, chatFromFile, chatToFile,
+  focusFromFile, focusToFile, extractBlocks, splitOptions,
+} from './formats.js';
+import { BUILTIN_SKINS, applySkin, validateSkin } from './skins.js';
+import { ASSISTANT_SYSTEM } from './assistant.js';
+
+const api = window.kanvas;
+const META = '.kanvas/state.json';
+const RESERVED = new Set(['.kanvas', 'skins', 'skills']);
+
+// ---------- debouncad skrivning per fil ----------
+const timers = new Map();
+function writeSoon(path, getText, ms = 500) {
+  clearTimeout(timers.get(path));
+  timers.set(path, setTimeout(() => { timers.delete(path); const t = getText(); if (t != null) api.vault.write(path, t); }, ms));
+}
+
+const defaultMeta = () => ({
+  projects: {},            // { [dir]: { folder, collapsed } }
+  order: [],               // projektens ordning
+  skin: 'standard',
+  cardAlpha: 1,
+  tabs: [{ kind: 'home', path: 'home' }],
+  active: 'home',
+  standing: '',            // stående instruktioner för alla chattar
+  defaultProvider: 'claude',
+  scheme: 'dark',          // dark | light | system (följer skinet om skinet bara har ett läge)
+  accent: null,            // egen accentfärg
+  uiScale: 1, chatScale: 1, density: 'comfortable',
+  grid: 'dots', gridStrength: 1, snap: true, motion: 'standard',
+  sidebarIcons: true, guideLines: true,
+  plugins: { minimap: true, web: true, cards: true, flows: true, continue: true, mentions: true, notes: true, terminal: true },
+});
+
+async function uniquePath(wanted, files) {
+  const e = ext(wanted);
+  const stem = wanted.slice(0, wanted.length - e.length);
+  let p = wanted, i = 2;
+  const exists = (x) => files.some((f) => f.path === x);
+  while (exists(p)) p = `${stem} ${i++}${e}`;
+  return p;
+}
+
+export const useStore = create((set, get) => ({
+  ready: false,
+  root: '',
+  meta: defaultMeta(),
+  files: [],
+  canvases: {}, chats: {}, notes: {}, cards: {}, focus: {},
+  runs: {},                 // runId -> chatPath
+  providers: [],
+  customSkins: {},
+  ui: { palette: false, settings: null, toast: null, focusOn: null },
+
+  // ================= Start =================
+  async init() {
+    const root = await api.vault.root();
+    let metaText = await api.vault.read(META);
+    let meta = defaultMeta();
+    try { if (metaText) meta = { ...meta, ...JSON.parse(metaText) }; } catch { /* ny */ }
+    set({ root, meta });
+    await get().refreshFiles();
+    if (!get().projectDirs().length) await get().createProject('Mitt första projekt', { welcome: true });
+
+    // Läs in alla chattar (för Översikt och "Fortsätt där du slutade")
+    const chats = {};
+    for (const f of get().files.filter((f) => !f.dir && ext(f.path) === '.chat')) {
+      const c = chatFromFile(await api.vault.read(f.path));
+      if (c) chats[f.path] = c;
+    }
+    const focus = {};
+    for (const f of get().files.filter((f) => !f.dir && ext(f.path) === '.focus')) focus[f.path] = focusFromFile(await api.vault.read(f.path));
+    const customSkins = {};
+    for (const f of get().files.filter((f) => !f.dir && f.path.startsWith('skins/') && f.path.endsWith('.json'))) {
+      try { customSkins['egen:' + base(f.path).replace(/\.json$/, '')] = validateSkin(JSON.parse(await api.vault.read(f.path))); } catch { /* trasigt skin */ }
+    }
+    // Alla canvasar läses in direkt så att flöden fungerar även i flikar som inte är öppna
+    const canvases = {};
+    for (const f of get().files.filter((f) => !f.dir && ext(f.path) === '.canvas' && !f.path.startsWith('.'))) canvases[f.path] = canvasFromFile(await api.vault.read(f.path));
+    set({ chats, focus, customSkins, canvases });
+    get().applyCurrentSkin();
+    api.agent.onEvent((ev) => get().onAgentEvent(ev));
+    await get().loadProviders();
+    // Öppna de flikar som var öppna
+    for (const t of get().meta.tabs) await get().ensureLoaded(t);
+    set({ ready: true });
+  },
+
+  async refreshFiles() { set({ files: await api.vault.list() }); },
+  async loadProviders() { set({ providers: await api.providers.list() }); },
+
+  projectDirs() {
+    const { files, meta } = get();
+    const dirs = files.filter((f) => f.dir && !f.path.includes('/') && !RESERVED.has(f.path) && !f.path.startsWith('.')).map((f) => f.path);
+    const order = meta.order.filter((d) => dirs.includes(d));
+    return [...order, ...dirs.filter((d) => !order.includes(d)).sort()];
+  },
+  saveMeta() { writeSoon(META, () => JSON.stringify(get().meta, null, 2), 300); },
+  setMeta(patch) { set({ meta: { ...get().meta, ...patch } }); get().saveMeta(); },
+  toast(text) { set({ ui: { ...get().ui, toast: { text, id: Date.now() } } }); },
+  setUi(patch) { set({ ui: { ...get().ui, ...patch } }); },
+
+  // ================= Skins =================
+  allSkins() { return { ...BUILTIN_SKINS, ...get().customSkins }; },
+  applyCurrentSkin() {
+    const { meta } = get();
+    let skin = get().allSkins()[meta.skin] || BUILTIN_SKINS.standard;
+    const wantLight = meta.scheme === 'light' || (meta.scheme === 'system' && window.matchMedia('(prefers-color-scheme: light)').matches);
+    if (wantLight && skin.light) skin = { ...skin, mode: 'light', tokens: skin.light, wallpaper: '' };
+    applySkin(skin, { cardAlpha: meta.cardAlpha });
+    const r = document.documentElement;
+    if (meta.accent) {
+      r.style.setProperty('--k-accent', meta.accent);
+      r.style.setProperty('--k-accent-text', `color-mix(in srgb, ${meta.accent} 70%, ${skin.mode === 'light' ? '#000' : '#fff'})`);
+    }
+    r.style.setProperty('--ui-zoom', String(meta.uiScale || 1));
+    r.style.setProperty('--chat-scale', String(meta.chatScale || 1));
+    r.style.setProperty('--grid-strength', String(meta.gridStrength ?? 1));
+    r.dataset.motion = meta.motion;
+    r.dataset.density = meta.density;
+    r.dataset.guides = meta.guideLines ? '1' : '0';
+    r.dataset.sideicons = meta.sidebarIcons ? '1' : '0';
+  },
+  setLook(patch) { get().setMeta(patch); get().applyCurrentSkin(); },
+  plugin(id) { return get().meta.plugins?.[id] !== false; },
+  setSkin(id) { get().setMeta({ skin: id }); get().applyCurrentSkin(); },
+  async saveCustomSkin(obj) {
+    const skin = validateSkin(obj);
+    const slug = safeName(skin.name).toLowerCase().replace(/\s+/g, '-');
+    await api.vault.write(`skins/${slug}.json`, JSON.stringify(skin, null, 2));
+    set({ customSkins: { ...get().customSkins, ['egen:' + slug]: skin } });
+    get().setSkin('egen:' + slug);
+    return skin;
+  },
+
+  // ================= Projekt =================
+  async createProject(name, { welcome = false, folder = null } = {}) {
+    await get().refreshFiles();
+    let d = safeName(name);
+    let i = 2;
+    while (get().files.some((f) => f.path === d)) d = `${safeName(name)} ${i++}`;
+    const meta = get().meta;
+    get().setMeta({ projects: { ...meta.projects, [d]: { folder, collapsed: false } }, order: [...meta.order, d] });
+    const canvasPath = `${d}/Start.canvas`;
+    const nodes = [];
+    if (welcome) {
+      const chatPath = `${d}/chats/Assistent.chat`;
+      const chat = newChat({ title: 'Assistent', assistant: true, provider: 'pollinations', model: 'openai',
+        messages: [{ role: 'assistant', text: 'Hej! Jag är din assistent i Kanvas. Be mig ändra utseendet ("gör allt grått med Apple-känsla"), bygga ett kort ("en att-göra-lista") eller skriva en anteckning.\n\nVälj vilken AI jag ska använda uppe till höger – Pollinations fungerar direkt utan inloggning.', at: Date.now() }] });
+      await api.vault.write(chatPath, chatToFile(chat));
+      set({ chats: { ...get().chats, [chatPath]: chat } });
+      const notePath = `${d}/notes/Välkommen.md`;
+      await api.vault.write(notePath, WELCOME_NOTE);
+      nodes.push({ id: uid(), type: 'file', file: chatPath, x: 0, y: 0, width: 460, height: 560 });
+      nodes.push({ id: uid(), type: 'file', file: notePath, x: 500, y: 0, width: 380, height: 420 });
+    }
+    await api.vault.write(canvasPath, JSON.stringify({ nodes, edges: [] }, null, 2));
+    await get().refreshFiles();
+    await get().openTab({ kind: 'canvas', path: canvasPath });
+    return d;
+  },
+  async linkFolder(d) {
+    const folder = await api.pickFolder();
+    if (!folder) return;
+    const meta = get().meta;
+    get().setMeta({ projects: { ...meta.projects, [d]: { ...(meta.projects[d] || {}), folder } } });
+  },
+  toggleProject(d) {
+    const meta = get().meta;
+    const p = meta.projects[d] || {};
+    get().setMeta({ projects: { ...meta.projects, [d]: { ...p, collapsed: !p.collapsed } } });
+  },
+  async renameProject(d, name) {
+    const to = safeName(name);
+    if (!to || to === d) return;
+    await api.vault.rename(d, to);
+    const meta = get().meta;
+    const projects = { ...meta.projects, [to]: meta.projects[d] }; delete projects[d];
+    const fix = (p) => (p.startsWith(d + '/') ? to + p.slice(d.length) : p);
+    const remap = (obj) => Object.fromEntries(Object.entries(obj).map(([k, v]) => [fix(k), v]));
+    // Uppdatera referenser i canvasar/fokus
+    const canvases = {};
+    for (const [k, c] of Object.entries(get().canvases)) canvases[fix(k)] = { ...c, nodes: c.nodes.map((n) => (n.data.file ? { ...n, data: { ...n.data, file: fix(n.data.file) } } : n)) };
+    const focus = {};
+    for (const [k, f] of Object.entries(get().focus)) focus[fix(k)] = { ...f, items: f.items.map(fix) };
+    set({ chats: remap(get().chats), notes: remap(get().notes), cards: remap(get().cards), canvases, focus });
+    get().setMeta({ projects, order: meta.order.map((x) => (x === d ? to : x)), tabs: meta.tabs.map((t) => ({ ...t, path: fix(t.path) })), active: fix(meta.active) });
+    for (const k of Object.keys(canvases)) if (k.startsWith(to + '/')) get().saveCanvas(k);
+    for (const k of Object.keys(focus)) if (k.startsWith(to + '/')) api.vault.write(k, focusToFile(focus[k]));
+    await get().refreshFiles();
+  },
+  async deleteProject(d) {
+    await api.vault.remove(d);
+    const meta = get().meta;
+    const projects = { ...meta.projects }; delete projects[d];
+    const tabs = meta.tabs.filter((t) => projectOf(t.path) !== d);
+    get().setMeta({ projects, order: meta.order.filter((x) => x !== d), tabs, active: tabs.some((t) => t.path === meta.active) ? meta.active : 'home' });
+    await get().refreshFiles();
+  },
+  projectFolder(d) { return get().meta.projects[d]?.folder || null; },
+
+  // ================= Flikar =================
+  async ensureLoaded(t) {
+    const s = get();
+    if (t.kind === 'canvas') {
+      let c = s.canvases[t.path];
+      if (!c) {
+        c = canvasFromFile(await api.vault.read(t.path));
+        set({ canvases: { ...get().canvases, [t.path]: c } });
+      }
+      for (const n of c.nodes) await get().ensureNodeFile(n);
+    }
+    if (t.kind === 'note') await get().loadNote(t.path);
+    if (t.kind === 'card') await get().ensureNodeFile({ type: 'card', data: { file: t.path } });
+  },
+  async ensureNodeFile(n) {
+    const f = n.data?.file;
+    if (!f) return;
+    if (n.type === 'note') await get().loadNote(f);
+    if (n.type === 'card' && get().cards[f] == null) set({ cards: { ...get().cards, [f]: (await api.vault.read(f)) ?? '' } });
+  },
+  async loadNote(p) {
+    if (get().notes[p] != null) return;
+    set({ notes: { ...get().notes, [p]: (await api.vault.read(p)) ?? '' } });
+  },
+  async openTab(t) {
+    await get().ensureLoaded(t);
+    const meta = get().meta;
+    const tabs = meta.tabs.some((x) => x.path === t.path) ? meta.tabs : [...meta.tabs, t];
+    get().setMeta({ tabs, active: t.path });
+  },
+  closeTab(path) {
+    const meta = get().meta;
+    if (path === 'home') return;
+    const idx = meta.tabs.findIndex((t) => t.path === path);
+    const tabs = meta.tabs.filter((t) => t.path !== path);
+    const active = meta.active === path ? (tabs[Math.max(0, idx - 1)]?.path || 'home') : meta.active;
+    get().setMeta({ tabs, active });
+  },
+  moveTab(from, to) {
+    const tabs = [...get().meta.tabs];
+    const [t] = tabs.splice(from, 1);
+    tabs.splice(to, 0, t);
+    if (tabs[0].kind !== 'home') { const h = tabs.findIndex((x) => x.kind === 'home'); tabs.unshift(...tabs.splice(h, 1)); }
+    get().setMeta({ tabs });
+  },
+
+  // ================= Canvas =================
+  async newCanvas(d, name = 'Ny canvas') {
+    await get().refreshFiles();
+    const p = await uniquePath(`${d}/${safeName(name)}.canvas`, get().files);
+    await api.vault.write(p, JSON.stringify({ nodes: [], edges: [] }, null, 2));
+    await get().refreshFiles();
+    await get().openTab({ kind: 'canvas', path: p });
+    return p;
+  },
+  saveCanvas(p) { writeSoon(p, () => (get().canvases[p] ? canvasToFile(get().canvases[p]) : null)); },
+  setCanvas(p, c) { set({ canvases: { ...get().canvases, [p]: c } }); get().saveCanvas(p); },
+  onNodesChange(p, changes) {
+    const c = get().canvases[p];
+    if (!c) return;
+    const removed = changes.filter((x) => x.type === 'remove').map((x) => x.id);
+    const nodes = applyNodeChanges(changes, c.nodes);
+    const edges = removed.length ? c.edges.filter((e) => !removed.includes(e.source) && !removed.includes(e.target)) : c.edges;
+    set({ canvases: { ...get().canvases, [p]: { ...c, nodes, edges } } });
+    if (changes.some((x) => x.type !== 'select' && !(x.type === 'dimensions' && !x.resizing && !x.setAttributes))) get().saveCanvas(p);
+  },
+  onEdgesChange(p, changes) {
+    const c = get().canvases[p];
+    if (!c) return;
+    get().setCanvas(p, { ...c, edges: applyEdgeChanges(changes, c.edges) });
+  },
+  connect(p, conn) {
+    const c = get().canvases[p];
+    if (!c || conn.source === conn.target) return;
+    if (c.edges.some((e) => e.source === conn.source && e.target === conn.target)) return;
+    get().setCanvas(p, { ...c, edges: [...c.edges, { id: uid(), source: conn.source, target: conn.target, sourceHandle: 'out', targetHandle: 'in', data: { rule: '', mode: 'direct' } }] });
+  },
+  setEdgeRule(p, edgeId, rule) {
+    const c = get().canvases[p];
+    get().setCanvas(p, { ...c, edges: c.edges.map((e) => (e.id === edgeId ? { ...e, label: rule ? '⚙ ' + rule.slice(0, 24) : undefined, data: { ...e.data, rule } } : e)) });
+  },
+  setViewport(p, viewport) {
+    const c = get().canvases[p];
+    if (!c) return;
+    set({ canvases: { ...get().canvases, [p]: { ...c, viewport } } });
+    get().saveCanvas(p);
+  },
+  updateNodeData(p, id, patch) {
+    const c = get().canvases[p];
+    get().setCanvas(p, { ...c, nodes: c.nodes.map((n) => (n.id === id ? { ...n, data: { ...n.data, ...patch } } : n)) });
+  },
+  async addNode(p, type, pos, extra = {}) {
+    const c = get().canvases[p];
+    const d = projectOf(p);
+    await get().refreshFiles();
+    const id = uid();
+    let node;
+    const position = pos || { x: 40 + Math.random() * 120, y: 40 + Math.random() * 120 };
+    if (type === 'chat') {
+      const prov = extra.provider || get().meta.defaultProvider;
+      const pname = get().providers.find((x) => x.id === prov)?.name || 'Chatt';
+      const file = await uniquePath(`${d}/chats/${safeName(extra.title || pname)}.chat`, get().files);
+      const chat = newChat({ provider: prov, title: extra.title || pname, ...extra });
+      await api.vault.write(file, chatToFile(chat));
+      set({ chats: { ...get().chats, [file]: chat } });
+      node = { id, type: 'chat', position, width: 440, height: 540, data: { file } };
+    } else if (type === 'note') {
+      const file = await uniquePath(`${d}/notes/${safeName(extra.title || 'Anteckning')}.md`, get().files);
+      await api.vault.write(file, extra.text || '');
+      set({ notes: { ...get().notes, [file]: extra.text || '' } });
+      node = { id, type: 'note', position, width: 340, height: 320, data: { file } };
+    } else if (type === 'card') {
+      const file = await uniquePath(`${d}/cards/${safeName(extra.title || 'Kort')}.html`, get().files);
+      await api.vault.write(file, extra.html || '');
+      set({ cards: { ...get().cards, [file]: extra.html || '' } });
+      node = { id, type: 'card', position, width: 380, height: 420, data: { file } };
+    } else if (type === 'web') {
+      node = { id, type: 'web', position, width: 640, height: 520, data: { url: extra.url || 'https://duckduckgo.com' } };
+    } else if (type === 'frame') {
+      node = { id, type: 'frame', position, width: 900, height: 600, zIndex: -1, data: { label: 'Flöde' } };
+    } else if (type === 'text') {
+      node = { id, type: 'text', position, width: 260, height: 120, data: { text: '' } };
+    } else if (type === 'start') {
+      node = { id, type: 'start', position, width: 260, height: 170, data: { prompt: '' } };
+    } else if (type === 'choice') {
+      node = { id, type: 'choice', position, width: 340, height: 360, data: { title: 'Välj ett alternativ', options: [], picked: null } };
+    }
+    get().setCanvas(p, { ...get().canvases[p] || c, nodes: [...(get().canvases[p] || c).nodes.map((n) => ({ ...n, selected: false })), { ...node, selected: true }] });
+    await get().refreshFiles();
+    return node;
+  },
+  canvasesWithFile(file) {
+    return Object.entries(get().canvases).filter(([, c]) => c.nodes.some((n) => n.data?.file === file)).map(([p]) => p);
+  },
+
+  // ================= Anteckningar / kort =================
+  setNote(p, text) { set({ notes: { ...get().notes, [p]: text } }); writeSoon(p, () => get().notes[p]); },
+  setCard(p, html) { set({ cards: { ...get().cards, [p]: html } }); writeSoon(p, () => get().cards[p], 100); },
+
+  // ================= Fokus =================
+  async createFocus(d, items, name = 'Fokus') {
+    await get().refreshFiles();
+    const p = await uniquePath(`${d}/${safeName(name)}.focus`, get().files);
+    const f = { name, layout: 'grid', items };
+    await api.vault.write(p, focusToFile(f));
+    set({ focus: { ...get().focus, [p]: f } });
+    await get().refreshFiles();
+    await get().openTab({ kind: 'focus', path: p });
+  },
+  setFocus(p, patch) {
+    const f = { ...get().focus[p], ...patch };
+    set({ focus: { ...get().focus, [p]: f } });
+    writeSoon(p, () => focusToFile(get().focus[p]));
+  },
+
+  // ================= Filer allmänt =================
+  async renameFile(p, name) {
+    const e = ext(p);
+    const to = await uniquePath(`${dir(p)}/${safeName(name)}${e}`, get().files);
+    if (to === p) return p;
+    await api.vault.rename(p, to);
+    const move = (obj) => { if (!(p in obj)) return obj; const o = { ...obj, [to]: obj[p] }; delete o[p]; return o; };
+    set({ chats: move(get().chats), notes: move(get().notes), cards: move(get().cards), focus: move(get().focus), canvases: move(get().canvases) });
+    for (const [cp, c] of Object.entries(get().canvases)) {
+      if (c.nodes.some((n) => n.data?.file === p)) get().setCanvas(cp, { ...c, nodes: c.nodes.map((n) => (n.data?.file === p ? { ...n, data: { ...n.data, file: to } } : n)) });
+    }
+    for (const [fp, f] of Object.entries(get().focus)) if (f.items.includes(p)) get().setFocus(fp, { items: f.items.map((x) => (x === p ? to : x)) });
+    const meta = get().meta;
+    get().setMeta({ tabs: meta.tabs.map((t) => (t.path === p ? { ...t, path: to } : t)), active: meta.active === p ? to : meta.active });
+    await get().refreshFiles();
+    return to;
+  },
+  async deleteFile(p) {
+    await api.vault.remove(p);
+    get().closeTab(p);
+    const focus = { ...get().focus }; delete focus[p];
+    const canvases = { ...get().canvases }; delete canvases[p];
+    set({ focus, canvases });
+    await get().refreshFiles();
+    get().toast('Flyttad till papperskorgen (.kanvas/trash)');
+  },
+
+  // ================= Chattar & agenter =================
+  setChat(p, patch) {
+    const c = { ...get().chats[p], ...patch };
+    set({ chats: { ...get().chats, [p]: c } });
+    writeSoon(p, () => chatToFile(get().chats[p]), 400);
+  },
+  async sendToChat(p, prompt, { depth = 0 } = {}) {
+    const chat = get().chats[p];
+    if (!chat || !prompt.trim()) return;
+    if (chat.status === 'working') { get().toast('Chatten jobbar redan – vänta eller stoppa först'); return; }
+    const runId = uid();
+    const history = chat.messages.filter((m) => !m.error && m.text).map((m) => ({ role: m.role, text: m.text }));
+    const expanded = await get().expandMentions(p, prompt);
+    const messages = [...chat.messages, { role: 'user', text: prompt, at: Date.now() }, { role: 'assistant', text: '', tools: [], at: Date.now(), streaming: true }];
+    get().setChat(p, { messages, status: 'working', startedAt: Date.now(), finishedAt: null, depth });
+    set({ runs: { ...get().runs, [runId]: p } });
+    let extraAssist = '';
+    if (chat.assistant) for (const f of ['.kanvas/assistent/OM-MIG.md', '.kanvas/assistent/CANVAS.md']) { const t = await api.vault.read(f); if (t && t.trim().length > 20) extraAssist += '\n\n' + t; }
+    const system = [get().meta.standing, chat.instructions, chat.assistant ? ASSISTANT_SYSTEM + extraAssist : ''].filter((x) => x && x.trim()).join('\n\n');
+    const d = projectOf(p);
+    await api.agent.run({
+      runId, providerId: chat.provider, model: chat.model, prompt: expanded, history,
+      sessionId: chat.sessionId, cwd: get().projectFolder(d), autoApprove: chat.permission === 'full', system,
+    });
+  },
+  stopChat(p) {
+    for (const [runId, cp] of Object.entries(get().runs)) if (cp === p) api.agent.stop(runId);
+  },
+  clearChat(p) { get().setChat(p, { messages: [], sessionId: null, status: 'idle', startedAt: null, finishedAt: null }); },
+  async expandMentions(p, prompt) {
+    // @Namn -> bifoga innehållet i anteckningen/kortet/chatten med det namnet
+    const d = projectOf(p);
+    const refs = [...prompt.matchAll(/@([^\s@][^@\n]{0,60}?)(?=$|[\s,.!?])/g)].map((m) => m[1]);
+    if (!refs.length) return prompt;
+    let extra = '';
+    for (const name of new Set(refs)) {
+      const f = get().files.find((x) => !x.dir && projectOf(x.path) === d && base(x.path).toLowerCase() === name.toLowerCase() && ['.md', '.html', '.chat'].includes(ext(x.path)));
+      if (!f) continue;
+      let content = await api.vault.read(f.path) || '';
+      if (ext(f.path) === '.chat') { const c = chatFromFile(content); content = (c?.messages || []).map((m) => `${m.role}: ${m.text}`).join('\n\n'); }
+      extra += `\n\n--- Bifogat: ${name} ---\n${content.slice(0, 20000)}`;
+    }
+    return prompt + extra;
+  },
+  onAgentEvent(ev) {
+    const p = get().runs[ev.runId];
+    if (!p) return;
+    const chat = get().chats[p];
+    if (!chat) return;
+    const msgs = [...chat.messages];
+    const last = { ...msgs[msgs.length - 1] };
+    if (ev.type === 'text') { last.text = (last.text || '') + ev.value; }
+    else if (ev.type === 'tool') { last.tools = [...(last.tools || []), ev.value]; }
+    else if (ev.type === 'session') { if (chat.sessionId !== ev.value) get().setChat(p, { sessionId: ev.value }); return; }
+    else if (ev.type === 'error') { last.error = (last.error ? last.error + '\n' : '') + ev.value; }
+    msgs[msgs.length - 1] = last;
+    if (ev.type !== 'done') { set({ chats: { ...get().chats, [p]: { ...chat, messages: msgs } } }); return; }
+
+    last.streaming = false;
+    last.text = (last.text || '').trim();
+    if (ev.cancelled) last.error = (last.error ? last.error + '\n' : '') + 'Stoppad.';
+    msgs[msgs.length - 1] = last;
+    const status = last.error && !last.text ? 'error' : 'done';
+    get().setChat(p, { messages: msgs, status, finishedAt: Date.now() });
+    const runs = { ...get().runs }; delete runs[ev.runId]; set({ runs });
+    if (chat.notify) api.notify(`${chat.title} är klar`, (last.text || last.error || '').slice(0, 120));
+    if (chat.assistant && last.text) get().applyAssistantBlocks(p, last.text);
+    if (status === 'done' && !ev.cancelled) get().runFlowsFrom(p, last.text, (chat.depth || 0) + 1);
+  },
+
+  // ---------- Flöden: när ett kort är klart skickas svaret vidare längs pilarna ----------
+  // Pil-läge "direct" skickar direkt. "all" (vänta på alla) samlar svar från alla
+  // inkommande "vänta"-pilar och skickar dem tillsammans när den sista är klar.
+  inbox: {},
+  async runFlowsFrom(chatPath, output, depth) {
+    for (const [cp, c] of Object.entries(get().canvases)) {
+      const src = c.nodes.find((n) => n.data?.file === chatPath);
+      if (src) await get().dispatch(cp, src.id, output, depth, get().chats[chatPath]?.title || 'Chatt');
+    }
+  },
+  async dispatch(cp, srcId, output, depth, label) {
+    if (depth > 8) { get().toast('Flödet stoppades efter 8 steg (skydd mot oändliga loopar)'); return; }
+    if (!get().plugin('flows')) return;
+    const c = get().canvases[cp];
+    for (const e of c.edges.filter((x) => x.source === srcId)) {
+      const rule = e.data?.rule?.trim();
+      if (rule && !output.toLowerCase().includes(rule.toLowerCase())) continue;
+      let payload = output;
+      if (e.data?.mode === 'all') {
+        const key = cp + '|' + e.target;
+        const box = { ...(get().inbox[key] || {}), [srcId]: { label, output } };
+        const waiting = get().canvases[cp].edges.filter((x) => x.target === e.target && x.data?.mode === 'all').map((x) => x.source);
+        if (!waiting.every((id) => box[id])) { set({ inbox: { ...get().inbox, [key]: box } }); get().updateEdgeLabel(cp, e.id, 'väntar…'); continue; }
+        payload = waiting.map((id) => `### ${box[id].label}\n\n${box[id].output}`).join('\n\n---\n\n');
+        const inbox = { ...get().inbox }; delete inbox[key]; set({ inbox });
+        for (const x of get().canvases[cp].edges.filter((y) => y.target === e.target && y.data?.mode === 'all')) get().updateEdgeLabel(cp, x.id, 'vänta på alla');
+      }
+      await get().deliver(cp, e.target, payload, depth);
+    }
+  },
+  async deliver(cp, targetId, payload, depth) {
+    const tgt = get().canvases[cp].nodes.find((n) => n.id === targetId);
+    if (!tgt) return;
+    if (tgt.type === 'chat') {
+      const tchat = get().chats[tgt.data.file];
+      const tpl = tchat?.flowTemplate || '{input}';
+      get().sendToChat(tgt.data.file, tpl.includes('{input}') ? tpl.replaceAll('{input}', payload) : `${tpl}\n\n${payload}`, { depth });
+    } else if (tgt.type === 'note') {
+      await get().loadNote(tgt.data.file);
+      const prev = get().notes[tgt.data.file] || '';
+      get().setNote(tgt.data.file, `${prev}${prev ? '\n\n' : ''}${payload}`);
+      await get().dispatch(cp, tgt.id, payload, depth + 1, base(tgt.data.file));
+    } else if (tgt.type === 'text') {
+      get().updateNodeData(cp, tgt.id, { text: payload });
+    } else if (tgt.type === 'choice') {
+      get().updateNodeData(cp, tgt.id, { options: splitOptions(payload), picked: null, depth });
+      api.notify('Välj ett alternativ', 'Ett välj-kort väntar på dig');
+    }
+  },
+  async runStart(cp, nodeId) {
+    const n = get().canvases[cp].nodes.find((x) => x.id === nodeId);
+    if (!n?.data.prompt?.trim()) { get().toast('Skriv vad flödet ska börja med'); return; }
+    const inbox = Object.fromEntries(Object.entries(get().inbox).filter(([k]) => !k.startsWith(cp + '|')));
+    set({ inbox });
+    await get().dispatch(cp, nodeId, n.data.prompt, 0, 'Start');
+  },
+  async pickChoice(cp, nodeId, i) {
+    const n = get().canvases[cp].nodes.find((x) => x.id === nodeId);
+    get().updateNodeData(cp, nodeId, { picked: i });
+    await get().dispatch(cp, nodeId, n.data.options[i], (n.data.depth || 0) + 1, n.data.title || 'Val');
+  },
+  updateEdgeLabel(cp, id, label) {
+    const c = get().canvases[cp];
+    set({ canvases: { ...get().canvases, [cp]: { ...c, edges: c.edges.map((e) => (e.id === id ? { ...e, label } : e)) } } });
+  },
+  setEdgeMode(cp, id, mode) {
+    const c = get().canvases[cp];
+    get().setCanvas(cp, { ...c, edges: c.edges.map((e) => (e.id === id ? { ...e, label: mode === 'all' ? 'vänta på alla' : (e.data?.rule ? '⚙ ' + e.data.rule.slice(0, 24) : undefined), data: { ...e.data, mode } } : e)) });
+  },
+
+  // ---------- Assistenten bygger om arbetsytan ----------
+  async applyAssistantBlocks(chatPath, text) {
+    const blocks = extractBlocks(text);
+    if (!blocks.length) return;
+    const canvasPath = get().canvasesWithFile(chatPath)[0];
+    const src = canvasPath && get().canvases[canvasPath].nodes.find((n) => n.data?.file === chatPath);
+    let offset = 0;
+    for (const b of blocks) {
+      try {
+        if (b.kind === 'skin') {
+          const skin = await get().saveCustomSkin(JSON.parse(b.body));
+          get().toast(`Nytt skin: ${skin.name}`);
+        } else if (canvasPath) {
+          const pos = { x: (src?.position.x || 0) + (src?.width || 440) + 40 + offset, y: (src?.position.y || 0) + offset };
+          offset += 40;
+          if (b.kind === 'card') await get().addNode(canvasPath, 'card', pos, { title: b.name || 'Kort', html: b.body });
+          if (b.kind === 'note') await get().addNode(canvasPath, 'note', pos, { title: b.name || 'Anteckning', text: b.body });
+        }
+      } catch (err) {
+        get().toast(`Kunde inte använda assistentens ${b.kind}: ${err.message}`);
+      }
+    }
+  },
+}));
+
+const WELCOME_NOTE = `# Välkommen till Kanvas
+
+En lugn canvas där dina AI-agenter jobbar sida vid sida.
+
+- **Chatt** – varje kort är en egen agent med egen AI och modell.
+- **Projekt** – koppla en mapp på datorn; agenterna jobbar där.
+- **Flöden** – dra en pil från en chatt till nästa så skickas svaret vidare.
+- **Fokus** – markera flera chattar och klicka *Fokus* för att fylla skärmen.
+- **Ctrl+K** – sök i allt.
+
+Allt sparas som vanliga filer i ditt valv, så du kan öppna det i Utforskaren, git eller Obsidian.
+`;

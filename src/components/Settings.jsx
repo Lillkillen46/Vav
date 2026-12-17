@@ -1,0 +1,358 @@
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { useStore } from '../store.js';
+import { Modal } from './ui.jsx';
+import { I, ProviderDot } from './Icons.jsx';
+import { base } from '../formats.js';
+
+// ---------- Byggstenar (grupp-kort med rader, som en riktig inställningsapp) ----------
+const Group = ({ id, title, children }) => (
+  <section className="sg" data-sec={id}>
+    {title && <h3 className="sg-title">{title}</h3>}
+    <div className="sg-card">{children}</div>
+  </section>
+);
+const Row = ({ title, desc, children, onClick }) => (
+  <div className={`sr${onClick ? ' click' : ''}`} onClick={onClick}>
+    <div className="sr-text"><div className="sr-title">{title}</div>{desc && <div className="sr-desc">{desc}</div>}</div>
+    <div className="sr-ctl">{children}</div>
+  </div>
+);
+const Toggle = ({ on, onChange }) => (
+  <button className={`toggle${on ? ' on' : ''}`} onClick={(e) => { e.stopPropagation(); onChange(!on); }}><span /></button>
+);
+const Select = ({ value, onChange, options }) => (
+  <select className="sel" value={value} onChange={(e) => onChange(e.target.value)}>
+    {options.map(([v, l]) => <option key={v} value={v}>{l}</option>)}
+  </select>
+);
+const Slider = ({ value, min, max, step, onChange, fmt = (v) => `${Math.round(v * 100)}%` }) => (
+  <div className="slider-wrap"><code className="slider-val">{fmt(value)}</code>
+    <input type="range" min={min} max={max} step={step} value={value} onChange={(e) => onChange(Number(e.target.value))} /></div>
+);
+const Kbd = ({ k }) => <>{k.split(' / ').map((x) => <kbd key={x} className="kbd">{x}</kbd>)}</>;
+const fmtMB = (b) => `${Math.round(b / 1048576)} MB`;
+const fmtGB = (b) => `${(b / 1073741824).toFixed(1)} GB`;
+
+// ---------- Sektioner ----------
+function General() {
+  const s = useStore();
+  const [cfg, setCfg] = useState(null);
+  const [login, setLogin] = useState(false);
+  const [awake, setAwake] = useState(false);
+  const [udata, setUdata] = useState('');
+  const [editInstr, setEditInstr] = useState(false);
+  useEffect(() => {
+    window.kanvas.settings.get().then(setCfg);
+    window.kanvas.sys.login().then(setLogin);
+    window.kanvas.sys.awake().then(setAwake);
+    window.kanvas.sys.userData().then(setUdata);
+  }, []);
+  if (!cfg) return null;
+  return (
+    <>
+      <Group id="Chattar" title="Chattar">
+        <Row title="Nya chattar" desc="Vilken AI en ny chatt startar med.">
+          <Select value={s.meta.defaultProvider} onChange={(v) => s.setMeta({ defaultProvider: v })} options={s.providers.map((p) => [p.id, p.name + (p.ready ? '' : ' (ej redo)')])} />
+        </Row>
+        <Row title="Instruktioner för alla chattar" desc={s.meta.standing ? s.meta.standing.slice(0, 90) : 'Alla chattar följer dessa, oavsett AI.'}>
+          <button className="sbtn" onClick={() => setEditInstr(true)}>{s.meta.standing ? 'Ändra' : 'Lägg till'}</button>
+        </Row>
+        <Row title="Editor" desc="Används av ”Öppna i VS Code” på chattar.">
+          <Select value={cfg.editor} onChange={(v) => { setCfg({ ...cfg, editor: v }); window.kanvas.settings.set({ editor: v }); }} options={['code', 'cursor', 'zed', 'codium', 'windsurf'].map((x) => [x, x])} />
+        </Row>
+      </Group>
+      <Group id="Valv" title="Valv">
+        <Row title="Valvmapp" desc={cfg.vault}>
+          <button className="sbtn" onClick={() => window.kanvas.openPath(cfg.vault)}>Öppna</button>
+          <button className="sbtn" onClick={async () => { const v = await window.kanvas.vault.choose(); if (v) location.reload(); }}>Byt valv…</button>
+        </Row>
+      </Group>
+      <Group id="Start och körning" title="Start och körning">
+        <Row title="Starta Kanvas när jag loggar in" desc="Öppnar Kanvas när du loggar in på datorn."><Toggle on={login} onChange={async (v) => setLogin(await window.kanvas.sys.login(v))} /></Row>
+        <Row title="Håll datorn vaken" desc="Stoppar datorn från att somna så att agenter inte fryser mitt i."><Toggle on={awake} onChange={async (v) => setAwake(await window.kanvas.sys.awake(v))} /></Row>
+      </Group>
+      <Group id="Integritet och data" title="Integritet och data">
+        <Row title="Inga servrar" desc="Kanvas skickar ingenting någonstans. Prompter går direkt från datorn till den AI du valt." />
+        <Row title="Datamapp" desc={udata}><button className="sbtn" onClick={() => window.kanvas.openPath(udata)}>Öppna</button></Row>
+      </Group>
+      {editInstr && (
+        <Modal title="Instruktioner för alla chattar" onClose={() => setEditInstr(false)} width={560}>
+          <textarea className="field area tall" autoFocus defaultValue={s.meta.standing} id="standing-edit" placeholder="T.ex. Svara alltid på svenska. Jag kör Windows och CachyOS." />
+          <div className="row-end"><button className="btn ghost" onClick={() => setEditInstr(false)}>Avbryt</button>
+            <button className="btn primary" onClick={() => { s.setMeta({ standing: document.getElementById('standing-edit').value }); setEditInstr(false); }}>Spara</button></div>
+        </Modal>
+      )}
+    </>
+  );
+}
+
+function Performance() {
+  const [m, setM] = useState(null);
+  const runs = useStore((s) => s.runs);
+  useEffect(() => {
+    let alive = true;
+    const tick = async () => { const r = await window.kanvas.sys.metrics(); if (alive) setM(r); };
+    tick(); const t = setInterval(tick, 2000);
+    return () => { alive = false; clearInterval(t); };
+  }, []);
+  if (!m) return null;
+  const max = Math.max(...m.rows.map((r) => r.mem), 1);
+  return (
+    <>
+      <Group id="Just nu">
+        <div className="perf">
+          <div className="perf-head"><b>Kanvas</b><span /><span className="perf-col">Minne</span><span className="perf-col">Processor</span></div>
+          <div className="perf-row total"><b>Totalt</b><span /><b className="perf-col">{fmtMB(m.totalMem)}</b><b className="perf-col">{m.totalCpu.toFixed(0)}%</b></div>
+          {m.rows.map((r, i) => (
+            <div key={i} className="perf-row"><span>{r.type}</span><span className="bar"><i style={{ width: `${(r.mem / max) * 100}%` }} /></span><span className="perf-col">{fmtMB(r.mem)}</span><span className="perf-col">{r.cpu.toFixed(1)}%</span></div>
+          ))}
+        </div>
+        <Row title="Agenter" desc={Object.keys(runs).length ? `${Object.keys(runs).length} jobbar just nu` : 'Ingen agent jobbar.'} />
+        <Row title="Den här datorn" desc={`${fmtGB(m.free)} ledigt av ${fmtGB(m.total)}`}><span className="bar wide"><i style={{ width: `${(1 - m.free / m.total) * 100}%` }} /></span></Row>
+      </Group>
+      <Group id="Rapport" title="Rapport">
+        <Row title="Kopiera en prestandarapport" desc="Versioner, datorn och siffrorna ovan som text. Inga namn, sökvägar, prompter eller nycklar.">
+          <button className="sbtn" onClick={() => navigator.clipboard.writeText(`Kanvas ${m.version} · Electron ${m.electron} · ${m.platform}\nMinne ${fmtMB(m.totalMem)} · CPU ${m.totalCpu.toFixed(0)}%\n` + m.rows.map((r) => `${r.type}: ${fmtMB(r.mem)} ${r.cpu.toFixed(1)}%`).join('\n'))}>Kopiera</button>
+        </Row>
+      </Group>
+    </>
+  );
+}
+
+function Providers() {
+  const providers = useStore((s) => s.providers);
+  const loadProviders = useStore((s) => s.loadProviders);
+  const [cfg, setCfg] = useState(null);
+  const [open, setOpen] = useState(null);
+  const [key, setKey] = useState('');
+  useEffect(() => { window.kanvas.settings.get().then(setCfg); loadProviders(); }, []);
+  if (!cfg) return null;
+  const saveKey = async (id, v) => { await window.kanvas.settings.setKey(id, v); setKey(''); setCfg(await window.kanvas.settings.get()); loadProviders(); };
+  const needsKey = (p) => p.kind === 'http' && !['pollinations', 'llm7', 'ollama', 'customhttp'].includes(p.id);
+  const ProvRow = ({ p }) => (
+    <>
+      <Row title={<span className="prov-t"><ProviderDot id={p.id} size={22} />{p.name}</span>}
+        desc={p.ready ? `${p.groupName} · Redo${p.note ? ' · ' + p.note : ''}` : `${p.groupName} · ${p.reason}`}
+        onClick={() => setOpen(open === p.id ? null : p.id)}>
+        {needsKey(p) && !p.ready ? <button className="sbtn" onClick={(e) => { e.stopPropagation(); setOpen(p.id); }}>Anslut</button>
+          : <button className="sbtn" onClick={(e) => { e.stopPropagation(); loadProviders(); }}>Kolla igen</button>}
+        <I.chevron className={`row-chev${open === p.id ? ' open' : ''}`} />
+      </Row>
+      {open === p.id && (
+        <div className="sr-more">
+          {p.kind === 'cli' && p.id !== 'customcli' && <div className="sr-desc">Kanvas kör din egen inloggning i <code>{p.name}</code>. {p.ready ? 'Installerat och hittat i PATH.' : <>Installera med <code>{p.reason.replace('Installera: ', '')}</code> och logga in en gång i terminalen.</>}</div>}
+          {needsKey(p) && (
+            <div className="set-row">
+              <input className="field grow" type="password" placeholder={cfg.keys[p.id] ? '•••••• sparad' : 'Klistra in nyckel'} value={key} onChange={(e) => setKey(e.target.value)} />
+              <button className="sbtn" onClick={() => saveKey(p.id, key)}>Spara</button>
+              {cfg.keys[p.id] && <button className="sbtn" onClick={() => saveKey(p.id, '')}>Ta bort</button>}
+              {p.keyUrl && <button className="sbtn" onClick={() => window.kanvas.openExternal(p.keyUrl)}>Skaffa gratis</button>}
+            </div>
+          )}
+          {p.keyless && <div className="sr-desc">Ingen inloggning eller nyckel behövs. {p.note}</div>}
+        </div>
+      )}
+    </>
+  );
+  const ready = providers.filter((p) => p.ready);
+  const rest = providers.filter((p) => !p.ready && !p.id.startsWith('custom'));
+  return (
+    <>
+      <Group id="Anslutna" title="Anslutna">{ready.length ? ready.map((p) => <ProvRow key={p.id} p={p} />) : <Row title="Inga ännu" desc="Pollinations och LLM7 fungerar utan inloggning." />}</Group>
+      <Group id="Fler" title="Kanvas egna">{rest.map((p) => <ProvRow key={p.id} p={p} />)}</Group>
+      <Group id="Dina egna" title="Dina egna">
+        <Row title={<span className="prov-t"><span className="plus-ic"><I.plus /></span>Eget API</span>} desc="Valfritt OpenAI-kompatibelt API (LM Studio, vLLM, Together …)">
+          <input className="field" placeholder="https://…/v1" value={cfg.customHttp.baseUrl} onChange={(e) => setCfg({ ...cfg, customHttp: { baseUrl: e.target.value } })} onBlur={() => { window.kanvas.settings.set({ customHttp: cfg.customHttp }); loadProviders(); }} />
+        </Row>
+        <Row title={<span className="prov-t"><span className="plus-ic"><I.terminal /></span>Eget CLI-kommando</span>} desc='T.ex. aider --message "{prompt}" – utan {prompt} skickas texten via stdin'>
+          <input className="field" placeholder="kommando" value={cfg.customCli} onChange={(e) => setCfg({ ...cfg, customCli: e.target.value })} onBlur={() => { window.kanvas.settings.set({ customCli: cfg.customCli }); loadProviders(); }} />
+        </Row>
+      </Group>
+    </>
+  );
+}
+
+function Skills() {
+  const s = useStore();
+  const skills = s.files.filter((f) => !f.dir && f.path.startsWith('skills/') && f.path.endsWith('.md'));
+  const create = async () => {
+    const name = `skills/Ny färdighet ${skills.length + 1}.md`;
+    await window.kanvas.vault.write(name, '# Ny färdighet\n\nBeskriv vad agenten ska göra när den här färdigheten används.\n');
+    await s.refreshFiles(); s.setUi({ settings: null }); s.openTab({ kind: 'note', path: name });
+  };
+  return (
+    <>
+      <Group id="Lägg till">
+        <Row title="Ny färdighet" desc="En markdown-fil i skills/ i valvet."><button className="sbtn" onClick={create}>Ny</button></Row>
+        <Row title="Mapp" desc="Lägg .md-filer i skills/ så dyker de upp."><button className="sbtn" onClick={async () => { await window.kanvas.vault.write('skills/.keep', ''); window.kanvas.openPath((await window.kanvas.vault.root()) + '/skills'); }}>Öppna mapp</button></Row>
+        <Row title="Använd en" desc="Skriv / i en chatt för att bifoga en färdighet."><kbd className="kbd">/</kbd></Row>
+      </Group>
+      <Group id="Dina färdigheter" title="Dina färdigheter">
+        {skills.length ? skills.map((f) => <Row key={f.path} title={base(f.path)} onClick={() => { s.setUi({ settings: null }); s.openTab({ kind: 'note', path: f.path }); }}><I.chevron className="row-chev" /></Row>)
+          : <Row title="Inga ännu" desc="Skapa en ovan, eller be assistenten skriva en." />}
+      </Group>
+    </>
+  );
+}
+
+function Assistant() {
+  const s = useStore();
+  const files = [['.kanvas/assistent/OM-MIG.md', 'OM-MIG.md', 'Om dig, och hur assistenten ska jobba med dig'], ['.kanvas/assistent/CANVAS.md', 'CANVAS.md', 'Hur du vill ha din canvas och dina kort']];
+  const edit = async (p, title) => {
+    if ((await window.kanvas.vault.read(p)) == null) await window.kanvas.vault.write(p, `# ${title}\n\n`);
+    await s.refreshFiles(); s.setUi({ settings: null }); s.openTab({ kind: 'note', path: p });
+  };
+  return (
+    <Group id="Assistent">
+      {files.map(([p, t, d]) => <Row key={p} title={t} desc={d}><button className="sbtn" onClick={() => edit(p, t)}>Redigera</button></Row>)}
+      <Row title="Inbyggt" desc="Assistenten kan byta skin, bygga live-kort och skriva anteckningar. Slå på Assistentläge i en chatts ⋯-meny." />
+    </Group>
+  );
+}
+
+const SHORTCUTS = {
+  Canvas: [['Visa allt', 'Knappen i dockan'], ['Ny chatt', 'Dockan / Högerklick på tom canvas'], ['Markera flera', 'Shift+Dra / Ctrl+Klick'], ['Ta bort markerat', 'Delete'], ['Panorera', 'Dra tom canvas / Scroll'], ['Zooma', 'Ctrl+Scroll'], ['Regel på pil', 'Dubbelklicka på pilen']],
+  App: [['Sök', 'Ctrl+K'], ['Inställningar', 'Ctrl+,'], ['Ny canvas', 'Ctrl+T'], ['Stäng flik', 'Ctrl+W'], ['Nästa flik', 'Ctrl+Tab'], ['Föregående flik', 'Ctrl+Shift+Tab'], ['Visa/dölj sidopanelen', 'Ctrl+B']],
+  'Fasta tangenter': [['Skicka meddelande', 'Enter'], ['Ny rad', 'Shift+Enter'], ['Tagga anteckning eller chatt', '@'], ['Bifoga färdighet', '/'], ['Stäng meny', 'Esc']],
+};
+function Shortcuts() {
+  const [q, setQ] = useState('');
+  return (
+    <>
+      <Group id="Filter"><div className="sr"><input className="field grow" placeholder="Filtrera…" value={q} onChange={(e) => setQ(e.target.value)} /></div></Group>
+      {Object.entries(SHORTCUTS).map(([g, rows]) => (
+        <Group key={g} id={g} title={g}>{rows.filter(([t, k]) => !q || (t + k).toLowerCase().includes(q.toLowerCase())).map(([t, k]) => <Row key={t} title={t}><Kbd k={k} /></Row>)}</Group>
+      ))}
+    </>
+  );
+}
+
+const ACCENTS = ['#4c5ef7', '#8b5cf6', '#0e9bb0', '#16a34a', '#ea580c', '#e11d63'];
+function Appearance() {
+  const s = useStore();
+  const m = s.meta;
+  const skins = s.allSkins();
+  return (
+    <>
+      <Group id="Tema">
+        <Row title="Färgschema" desc="System följer datorns ljusa eller mörka läge (för skins som har båda)."><Select value={m.scheme} onChange={(v) => s.setLook({ scheme: v })} options={[['dark', 'Mörkt'], ['light', 'Ljust'], ['system', 'System']]} /></Row>
+        <Row title="Accent" desc="Färgen för reglage, markering och länkar.">
+          <div className="swatches">
+            <button className={`sw auto${!m.accent ? ' on' : ''}`} title="Skinets egen" onClick={() => s.setLook({ accent: null })} />
+            {ACCENTS.map((c) => <button key={c} className={`sw${m.accent === c ? ' on' : ''}`} style={{ background: c }} onClick={() => s.setLook({ accent: c })} />)}
+          </div>
+        </Row>
+        <Row title="Skin" desc="Byter hela utseendet på en gång."><Select value={m.skin} onChange={(v) => s.setSkin(v)} options={Object.entries(skins).map(([id, sk]) => [id, sk.name])} /></Row>
+        <Row title="Hantera skins" desc="Installera, kopiera och dela skins." onClick={() => s.setUi({ settings: 'customize', customizeTab: 'skins' })}><span className="faint">{Object.keys(skins).length} skins</span><I.chevron className="row-chev" /></Row>
+      </Group>
+      <Group id="Gränssnitt" title="Gränssnitt">
+        <Row title="Gränssnittets storlek" desc="Sidopanelen, inställningar, menyer och sök. Canvasen har egen zoom."><Slider value={m.uiScale} min={0.8} max={1.3} step={0.05} onChange={(v) => s.setLook({ uiScale: v })} /></Row>
+        <Row title="Täthet" desc="Hur mycket plats raderna i sidopanelen och menyerna får."><Select value={m.density} onChange={(v) => s.setLook({ density: v })} options={[['compact', 'Kompakt'], ['comfortable', 'Bekväm'], ['spacious', 'Luftig']]} /></Row>
+        <Row title="Chatttext" desc="Texten i varje chatt."><Slider value={m.chatScale} min={0.8} max={1.4} step={0.05} onChange={(v) => s.setLook({ chatScale: v })} /></Row>
+      </Group>
+      <Group id="Sidopanel" title="Sidopanel">
+        <Row title="Ikoner" desc="En bild före varje mapp och fil. Av: bara namnen."><Toggle on={m.sidebarIcons} onChange={(v) => s.setLook({ sidebarIcons: v })} /></Row>
+        <Row title="Hjälplinjer" desc="De tunna linjerna längs en öppen mapp."><Toggle on={m.guideLines} onChange={(v) => s.setLook({ guideLines: v })} /></Row>
+      </Group>
+      <Group id="Canvas" title="Canvas">
+        <Row title="Rutnät" desc="Mönstret under korten."><Select value={m.grid} onChange={(v) => s.setLook({ grid: v })} options={[['dots', 'Prickar'], ['lines', 'Linjer'], ['cross', 'Kors'], ['none', 'Inget']]} /></Row>
+        <Row title="Rutnätets styrka"><Slider value={m.gridStrength} min={0} max={2} step={0.1} onChange={(v) => s.setLook({ gridStrength: v })} /></Row>
+        <Row title="Fäst vid rutnätet" desc="Kort du flyttar hamnar jämnt."><Toggle on={m.snap} onChange={(v) => s.setLook({ snap: v })} /></Row>
+        <Row title="Kortens opacitet" desc="Låt bakgrunden lysa igenom korten."><Slider value={m.cardAlpha} min={0.5} max={1} step={0.05} onChange={(v) => s.setLook({ cardAlpha: v })} /></Row>
+      </Group>
+      <Group id="Rörelse" title="Rörelse">
+        <Row title="Animationer" desc="Reducerad stänger av glidningar, toningar och pulserande prickar."><Select value={m.motion} onChange={(v) => s.setLook({ motion: v })} options={[['standard', 'Standard'], ['reduced', 'Reducerad']]} /></Row>
+      </Group>
+    </>
+  );
+}
+
+const PLUGINS = [
+  ['minimap', 'Minikarta', 'Hela canvasen i litet format i hörnet.', I.canvas],
+  ['web', 'Webbsidor', 'Webbsidor som kort på canvasen – perfekt för localhost.', I.web],
+  ['cards', 'Live-kort', 'Små appar som agenterna bygger åt dig.', I.card],
+  ['flows', 'Flöden', 'Pilar mellan kort: när en chatt är klar går svaret vidare.', I.link],
+  ['notes', 'Anteckningar', 'Markdown-anteckningar på canvasen och i flikar.', I.note],
+  ['mentions', '@-taggar och /färdigheter', 'Tagga anteckningar och chattar i ett meddelande.', I.spark],
+  ['continue', 'Fortsätt där du slutade', 'Listan längst ner i sidopanelen.', I.chat],
+  ['terminal', 'Terminal', '”Öppna som terminal” och ”Terminal här”.', I.terminal],
+];
+function Customize() {
+  const s = useStore();
+  const tab = s.ui.customizeTab || 'plugins';
+  const [q, setQ] = useState('');
+  const skins = s.allSkins();
+  return (
+    <>
+      <div className="cz-bar">
+        <div className="seg"><button className={tab === 'plugins' ? 'on' : ''} onClick={() => s.setUi({ customizeTab: 'plugins' })}>Tillägg</button><button className={tab === 'skins' ? 'on' : ''} onClick={() => s.setUi({ customizeTab: 'skins' })}>Skins</button></div>
+        <div className="cz-search"><I.search /><input placeholder={tab === 'plugins' ? 'Sök tillägg' : 'Sök skins'} value={q} onChange={(e) => setQ(e.target.value)} /></div>
+      </div>
+      {tab === 'plugins' && (
+        <Group id="Tillägg">
+          {PLUGINS.filter(([, n, d]) => !q || (n + d).toLowerCase().includes(q.toLowerCase())).map(([id, name, desc, Icon]) => (
+            <Row key={id} title={<span className="prov-t"><span className="plug-ic"><Icon /></span>{name}</span>} desc={desc}>
+              <Toggle on={s.plugin(id)} onChange={(v) => s.setMeta({ plugins: { ...s.meta.plugins, [id]: v } })} />
+            </Row>
+          ))}
+        </Group>
+      )}
+      {tab === 'skins' && (
+        <Group id="Skins">
+          {Object.entries(skins).filter(([, sk]) => !q || sk.name.toLowerCase().includes(q.toLowerCase())).map(([id, sk]) => (
+            <Row key={id} title={<span className="prov-t"><span className="skin-sw">{[sk.tokens.chrome, sk.tokens.canvas, sk.tokens.text, sk.tokens.accent].map((c, i) => <i key={i} style={{ background: c }} />)}</span>{sk.name}</span>}
+              desc={sk.description || (id.startsWith('egen:') ? 'Ditt eget skin' : `Gjort från den öppna paletten ${sk.name}`)}>
+              {s.meta.skin === id ? <span className="faint">Används</span> : <button className="sbtn" onClick={() => s.setSkin(id)}>Använd</button>}
+            </Row>
+          ))}
+        </Group>
+      )}
+    </>
+  );
+}
+
+const SECTIONS = [
+  ['general', 'Allmänt', I.gear, General, ['Chattar', 'Valv', 'Start och körning', 'Integritet och data']],
+  ['performance', 'Prestanda', I.spark, Performance, ['Just nu', 'Rapport']],
+  ['ai', 'Leverantörer', I.chat, Providers, ['Anslutna', 'Fler', 'Dina egna']],
+  ['skills', 'Färdigheter', I.note, Skills, ['Lägg till', 'Dina färdigheter']],
+  ['assistant', 'Assistent', I.spark, Assistant, []],
+  ['shortcuts', 'Kortkommandon', I.code, Shortcuts, ['Filter', 'Canvas', 'App', 'Fasta tangenter']],
+  ['look', 'Utseende', I.palette, Appearance, ['Tema', 'Gränssnitt', 'Sidopanel', 'Canvas', 'Rörelse']],
+  ['customize', 'Anpassa', I.canvas, Customize, []],
+  ['about', 'Om', I.home, () => (
+    <Group id="Om">
+      <Row title={<span className="prov-t"><span className="brand-mark" />Kanvas 0.1.0</span>} desc="En lugn canvas för AI-agenter. Öppen källkod (MIT) av Lillkillen46." />
+      <Row title="Källkod" desc="github.com/Lillkillen46/kanvas"><button className="sbtn" onClick={() => window.kanvas.openExternal('https://github.com/Lillkillen46/kanvas')}>Öppna</button></Row>
+    </Group>
+  ), []],
+];
+
+export default function Settings() {
+  const tab = useStore((s) => s.ui.settings);
+  const setUi = useStore((s) => s.setUi);
+  const [q, setQ] = useState('');
+  const body = useRef(null);
+  const sec = SECTIONS.find((x) => x[0] === tab) || SECTIONS[0];
+  const Comp = sec[3];
+  const shown = useMemo(() => SECTIONS.filter(([, label, , , subs]) => !q || (label + subs.join(' ')).toLowerCase().includes(q.toLowerCase())), [q]);
+  const jump = (sub) => body.current?.querySelector(`[data-sec="${sub}"]`)?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  return (
+    <Modal onClose={() => setUi({ settings: null })} width={1000}>
+      <div className="settings">
+        <nav className="set-nav">
+          <div className="set-search"><I.search /><input placeholder="Sök inställningar…" value={q} onChange={(e) => setQ(e.target.value)} /></div>
+          <div className="set-nav-label">Alternativ</div>
+          {shown.map(([id, label, Icon, , subs]) => (
+            <div key={id}>
+              <button className={`nav-item${tab === id ? ' on' : ''}`} onClick={() => { setUi({ settings: id }); body.current && (body.current.scrollTop = 0); }}><Icon />{label}</button>
+              {tab === id && subs.length > 0 && <div className="nav-subs">{subs.map((x) => <button key={x} onClick={() => jump(x)}>{x}</button>)}</div>}
+            </div>
+          ))}
+        </nav>
+        <div className="set-body nowheel" ref={body}><div className="set-inner"><Comp /></div></div>
+        <button className="set-close icon-btn" onClick={() => setUi({ settings: null })}><I.x /></button>
+      </div>
+    </Modal>
+  );
+}

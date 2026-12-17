@@ -1,0 +1,389 @@
+const { app, BrowserWindow, ipcMain, dialog, shell, safeStorage, Notification } = require('electron');
+const path = require('path');
+const fs = require('fs');
+const os = require('os');
+const spawn = require('cross-spawn');
+const P = require('./providers.cjs');
+
+app.setName('Kanvas');
+const isDev = !!process.env.VITE_DEV_SERVER_URL;
+let win;
+
+// ---------------- Inställningar (utanför valvet, nycklar krypterade) ----------------
+const settingsPath = () => path.join(app.getPath('userData'), 'settings.json');
+function readSettings() {
+  try { return JSON.parse(fs.readFileSync(settingsPath(), 'utf8')); } catch { return {}; }
+}
+function writeSettings(s) {
+  fs.mkdirSync(path.dirname(settingsPath()), { recursive: true });
+  fs.writeFileSync(settingsPath(), JSON.stringify(s, null, 2));
+}
+function encrypt(v) {
+  if (!v) return '';
+  if (safeStorage.isEncryptionAvailable()) return 'enc:' + safeStorage.encryptString(v).toString('base64');
+  return 'raw:' + Buffer.from(v).toString('base64');
+}
+function decrypt(v) {
+  if (!v) return '';
+  try {
+    if (v.startsWith('enc:')) return safeStorage.decryptString(Buffer.from(v.slice(4), 'base64'));
+    if (v.startsWith('raw:')) return Buffer.from(v.slice(4), 'base64').toString();
+  } catch { /* trasig nyckel */ }
+  return '';
+}
+function getKey(providerId) {
+  const s = readSettings();
+  return decrypt(s.keys?.[providerId]);
+}
+
+// ---------------- Valvet (alla filer användaren äger) ----------------
+function vaultRoot() {
+  const s = readSettings();
+  return s.vault || path.join(app.getPath('documents'), 'Kanvas');
+}
+function inVault(rel) {
+  const root = path.resolve(vaultRoot());
+  const full = path.resolve(root, rel || '.');
+  if (full !== root && !full.startsWith(root + path.sep)) throw new Error('Sökväg utanför valvet');
+  return full;
+}
+function walk(dir, base, out) {
+  let entries = [];
+  try { entries = fs.readdirSync(dir, { withFileTypes: true }); } catch { return out; }
+  for (const e of entries) {
+    if (e.name === 'node_modules' || e.name === '.git') continue;
+    const full = path.join(dir, e.name);
+    const rel = path.relative(base, full).split(path.sep).join('/');
+    if (e.isDirectory()) { out.push({ path: rel, dir: true }); walk(full, base, out); }
+    else {
+      const st = fs.statSync(full);
+      out.push({ path: rel, dir: false, size: st.size, mtime: st.mtimeMs });
+    }
+  }
+  return out;
+}
+
+ipcMain.handle('vault:root', () => { const r = vaultRoot(); fs.mkdirSync(r, { recursive: true }); return r; });
+ipcMain.handle('vault:choose', async () => {
+  const r = await dialog.showOpenDialog(win, { properties: ['openDirectory', 'createDirectory'], title: 'Välj mapp för valvet' });
+  if (r.canceled || !r.filePaths[0]) return null;
+  const s = readSettings(); s.vault = r.filePaths[0]; writeSettings(s);
+  return s.vault;
+});
+ipcMain.handle('vault:list', () => { const r = vaultRoot(); fs.mkdirSync(r, { recursive: true }); return walk(r, r, []); });
+ipcMain.handle('vault:read', (_e, rel) => { try { return fs.readFileSync(inVault(rel), 'utf8'); } catch { return null; } });
+ipcMain.handle('vault:write', (_e, rel, text) => {
+  const full = inVault(rel);
+  fs.mkdirSync(path.dirname(full), { recursive: true });
+  const tmp = full + '.tmp';
+  fs.writeFileSync(tmp, text);
+  fs.renameSync(tmp, full);
+  return true;
+});
+ipcMain.handle('vault:delete', (_e, rel) => {
+  const full = inVault(rel);
+  // Mjuk radering: flytta till .trash så det går att ångra
+  const trash = inVault('.kanvas/trash/' + Date.now() + '-' + path.basename(full));
+  fs.mkdirSync(path.dirname(trash), { recursive: true });
+  try { fs.renameSync(full, trash); } catch { /* fanns inte */ }
+  return true;
+});
+ipcMain.handle('vault:rename', (_e, from, to) => {
+  const a = inVault(from), b = inVault(to);
+  fs.mkdirSync(path.dirname(b), { recursive: true });
+  fs.renameSync(a, b);
+  return true;
+});
+ipcMain.handle('vault:reveal', (_e, rel) => shell.showItemInFolder(inVault(rel)));
+
+// ---------------- Mappar, editor, terminal ----------------
+ipcMain.handle('dialog:pickFolder', async () => {
+  const r = await dialog.showOpenDialog(win, { properties: ['openDirectory', 'createDirectory'] });
+  return r.canceled ? null : r.filePaths[0];
+});
+ipcMain.handle('shell:openPath', (_e, p) => shell.openPath(p));
+ipcMain.handle('shell:openExternal', (_e, url) => { if (/^https?:\/\//.test(url)) shell.openExternal(url); });
+ipcMain.handle('shell:openInEditor', (_e, folder, editor = 'code') => {
+  const cmd = P.findExecutable(editor) ? editor : null;
+  if (!cmd) return { ok: false, error: `Hittar inte "${editor}" i PATH` };
+  const child = spawn(cmd, [folder], { detached: true, stdio: 'ignore' });
+  child.unref();
+  return { ok: true };
+});
+ipcMain.handle('shell:openTerminal', (_e, folder, command) => {
+  const cwd = folder && fs.existsSync(folder) ? folder : os.homedir();
+  try {
+    if (process.platform === 'win32') {
+      const wt = P.findExecutable('wt');
+      const args = command ? ['cmd', '/k', command] : [];
+      const child = wt
+        ? spawn('wt', ['-d', cwd, ...args], { detached: true, stdio: 'ignore' })
+        : spawn('cmd', ['/c', 'start', 'cmd', '/k', command || ''], { cwd, detached: true, stdio: 'ignore' });
+      child.unref();
+    } else {
+      const terms = [
+        ['konsole', ['--workdir', cwd, ...(command ? ['-e', 'bash', '-c', command + '; exec bash'] : [])]],
+        ['gnome-terminal', ['--working-directory=' + cwd, ...(command ? ['--', 'bash', '-c', command + '; exec bash'] : [])]],
+        ['kitty', ['-d', cwd, ...(command ? ['bash', '-c', command + '; exec bash'] : [])]],
+        ['alacritty', ['--working-directory', cwd, ...(command ? ['-e', 'bash', '-c', command + '; exec bash'] : [])]],
+        ['x-terminal-emulator', command ? ['-e', 'bash', '-c', `cd "${cwd}"; ${command}; exec bash`] : []],
+      ];
+      const found = terms.find(([t]) => P.findExecutable(t));
+      if (!found) return { ok: false, error: 'Hittade ingen terminal' };
+      spawn(found[0], found[1], { cwd, detached: true, stdio: 'ignore' }).unref();
+    }
+    return { ok: true };
+  } catch (err) {
+    return { ok: false, error: String(err.message || err) };
+  }
+});
+ipcMain.handle('notify', (_e, title, body) => {
+  if (Notification.isSupported() && !win?.isFocused()) new Notification({ title, body }).show();
+});
+
+// ---------------- Inställningar & leverantörer ----------------
+ipcMain.handle('settings:get', () => {
+  const s = readSettings();
+  const keys = {};
+  for (const id of Object.keys(s.keys || {})) keys[id] = !!s.keys[id];
+  return { vault: vaultRoot(), keys, customHttp: s.customHttp || { baseUrl: '' }, customCli: s.customCli || '', editor: s.editor || 'code' };
+});
+ipcMain.handle('settings:set', (_e, patch) => {
+  const s = readSettings();
+  for (const k of ['customHttp', 'customCli', 'editor']) if (k in patch) s[k] = patch[k];
+  writeSettings(s);
+  return true;
+});
+ipcMain.handle('settings:setKey', (_e, providerId, value) => {
+  const s = readSettings();
+  s.keys = s.keys || {};
+  if (value) s.keys[providerId] = encrypt(value); else delete s.keys[providerId];
+  writeSettings(s);
+  return true;
+});
+
+ipcMain.handle('providers:list', () => {
+  const s = readSettings();
+  return P.PROVIDERS.map((p) => {
+    let ready = true, reason = '';
+    if (p.kind === 'cli') {
+      if (p.id === 'customcli') { ready = !!s.customCli; reason = ready ? '' : 'Ställ in kommandot i Inställningar'; }
+      else { ready = !!P.findExecutable(p.cmd); reason = ready ? '' : `Installera: ${p.install}`; }
+    } else if (!p.keyless && !p.fixedKey) {
+      if (p.id === 'customhttp') { ready = !!s.customHttp?.baseUrl; reason = ready ? '' : 'Ställ in URL i Inställningar'; }
+      else { ready = !!s.keys?.[p.id]; reason = ready ? '' : 'Lägg in en gratis nyckel i Inställningar'; }
+    }
+    return { id: p.id, name: p.name, kind: p.kind, group: p.group, groupName: P.GROUPS[p.group], models: p.models, note: p.note || '', keyUrl: p.keyUrl || '', fileAccess: !!p.fileAccess, resume: !!p.resume, ready, reason };
+  });
+});
+
+ipcMain.handle('providers:models', async (_e, id) => {
+  const p = P.getProvider(id);
+  if (!p || p.kind !== 'http') return p ? p.models : [];
+  try {
+    const s = readSettings();
+    if (p.id === 'ollama') {
+      const r = await fetch(p.modelsUrl, { signal: AbortSignal.timeout(3000) });
+      const j = await r.json();
+      return (j.models || []).map((m) => m.name);
+    }
+    if (p.id === 'pollinations') {
+      const r = await fetch(p.modelsUrl, { signal: AbortSignal.timeout(6000) });
+      const j = await r.json();
+      const list = (Array.isArray(j) ? j : j.data || []).map((m) => (typeof m === 'string' ? m : m.name || m.id)).filter(Boolean);
+      return list.length ? list : p.models;
+    }
+    const base = p.id === 'customhttp' ? s.customHttp?.baseUrl : p.baseUrl;
+    const key = p.fixedKey || getKey(p.id);
+    const r = await fetch(base.replace(/\/$/, '') + '/models', { headers: key ? { Authorization: `Bearer ${key}` } : {}, signal: AbortSignal.timeout(8000) });
+    const j = await r.json();
+    let list = (j.data || j.models || []).map((m) => m.id || m.name).filter(Boolean);
+    if (p.freeFilter) list = list.filter((m) => m.endsWith(p.freeFilter));
+    return list.length ? list.sort() : p.models;
+  } catch {
+    return p.models;
+  }
+});
+
+// ---------------- Köra agenter ----------------
+const runs = new Map(); // runId -> { cancel() }
+
+function send(ch, payload) { if (win && !win.isDestroyed()) win.webContents.send(ch, payload); }
+
+ipcMain.handle('agent:run', (_e, opts) => {
+  const p = P.getProvider(opts.providerId);
+  if (!p) { send('agent:event', { runId: opts.runId, type: 'error', value: 'Okänd AI' }); send('agent:event', { runId: opts.runId, type: 'done' }); return; }
+  if (p.kind === 'cli') runCli(p, opts); else runHttp(p, opts);
+});
+ipcMain.handle('agent:stop', (_e, runId) => { runs.get(runId)?.cancel(); });
+
+function runCli(p, opts) {
+  const { runId } = opts;
+  const emit = (ev) => send('agent:event', { runId, ...ev });
+  let inv;
+  try { inv = P.buildCliInvocation(p, opts, readSettings()); } catch (err) { emit({ type: 'error', value: err.message }); emit({ type: 'done' }); return; }
+  const cwd = opts.cwd && fs.existsSync(opts.cwd) ? opts.cwd : os.homedir();
+  let child;
+  try {
+    child = spawn(inv.cmd, inv.args, { cwd, env: { ...process.env, FORCE_COLOR: '0', NO_COLOR: '1' }, windowsHide: true });
+  } catch (err) {
+    emit({ type: 'error', value: `Kunde inte starta ${inv.cmd}: ${err.message}` }); emit({ type: 'done' }); return;
+  }
+  let cancelled = false;
+  runs.set(runId, { cancel: () => { cancelled = true; try { child.kill(); } catch { /* redan död */ } } });
+
+  const jsonMode = p.id === 'claude' || p.id === 'codex';
+  let buf = '';
+  let stderr = '';
+  let gotText = false;
+  const wrapped = (ev) => { if (ev.type === 'text') gotText = true; emit(ev); };
+  child.stdout.setEncoding('utf8');
+  child.stdout.on('data', (d) => {
+    if (!jsonMode) { const t = P.stripAnsi(d); if (t) wrapped({ type: 'text', value: t }); return; }
+    buf += d;
+    let i;
+    while ((i = buf.indexOf('\n')) >= 0) {
+      const line = buf.slice(0, i).trim(); buf = buf.slice(i + 1);
+      if (!line) continue;
+      if (p.id === 'claude') P.parseClaudeLine(line, wrapped); else P.parseCodexLine(line, wrapped);
+    }
+  });
+  child.stderr.setEncoding('utf8');
+  child.stderr.on('data', (d) => { stderr += d; if (stderr.length > 20000) stderr = stderr.slice(-20000); });
+  child.on('error', (err) => {
+    emit({ type: 'error', value: err.code === 'ENOENT' ? `${inv.cmd} är inte installerat. ${p.install ? 'Installera: ' + p.install : ''}` : err.message });
+  });
+  child.on('close', (code) => {
+    if (buf.trim() && jsonMode) (p.id === 'claude' ? P.parseClaudeLine : P.parseCodexLine)(buf.trim(), wrapped);
+    runs.delete(runId);
+    if (!cancelled && code !== 0 && code !== null) {
+      const tail = P.stripAnsi(stderr).trim().split('\n').slice(-6).join('\n');
+      emit({ type: 'error', value: `${p.name} avslutades med kod ${code}${tail ? '\n' + tail : ''}` });
+    } else if (!cancelled && !gotText && stderr.trim()) {
+      emit({ type: 'text', value: P.stripAnsi(stderr).trim().split('\n').slice(-10).join('\n') });
+    }
+    emit({ type: 'done', cancelled });
+  });
+  if (inv.stdin != null) { child.stdin.write(inv.stdin); }
+  child.stdin.end();
+}
+
+async function runHttp(p, opts) {
+  const { runId } = opts;
+  const emit = (ev) => send('agent:event', { runId, ...ev });
+  const ctrl = new AbortController();
+  runs.set(runId, { cancel: () => ctrl.abort() });
+  const s = readSettings();
+  const messages = [];
+  if (opts.system) messages.push({ role: 'system', content: opts.system });
+  for (const m of (opts.history || []).slice(-30)) messages.push({ role: m.role === 'user' ? 'user' : 'assistant', content: m.text });
+  messages.push({ role: 'user', content: opts.prompt });
+  const base = (p.id === 'customhttp' ? s.customHttp?.baseUrl : p.baseUrl || '').replace(/\/$/, '');
+  const key = p.fixedKey || getKey(p.id);
+  const url = p.id === 'pollinations' ? base : base + '/chat/completions';
+  const headers = { 'Content-Type': 'application/json' };
+  if (key) headers.Authorization = `Bearer ${key}`;
+  if (p.id === 'openrouter') { headers['HTTP-Referer'] = 'https://github.com/Lillkillen46/kanvas'; headers['X-Title'] = 'Kanvas'; }
+  try {
+    const res = await fetch(url, {
+      method: 'POST', headers, signal: ctrl.signal,
+      body: JSON.stringify({ model: opts.model || p.models[0], messages, stream: true }),
+    });
+    if (!res.ok) {
+      const t = await res.text().catch(() => '');
+      // Pollinations reservväg: den enkla GET-adressen kräver aldrig nyckel
+      if (p.id === 'pollinations') return await pollinationsFallback(opts, emit, ctrl);
+      throw new Error(`HTTP ${res.status}: ${t.slice(0, 300)}`);
+    }
+    const ctype = res.headers.get('content-type') || '';
+    if (ctype.includes('application/json')) {
+      const j = await res.json();
+      emit({ type: 'text', value: j.choices?.[0]?.message?.content || '' });
+    } else {
+      const parse = P.createSSEParser((t) => emit({ type: 'text', value: t }));
+      const reader = res.body.getReader();
+      const dec = new TextDecoder();
+      let plain = '';
+      for (;;) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        const chunk = dec.decode(value, { stream: true });
+        if (ctype.includes('text/plain')) { plain += chunk; emit({ type: 'text', value: chunk }); } else parse(chunk + '');
+      }
+    }
+    emit({ type: 'done' });
+  } catch (err) {
+    if (err.name === 'AbortError') emit({ type: 'done', cancelled: true });
+    else {
+      let msg = err.message || String(err);
+      if (p.id === 'ollama' && /fetch failed|ECONNREFUSED/.test(msg)) msg = 'Ollama svarar inte. Starta Ollama (ollama serve) och försök igen.';
+      emit({ type: 'error', value: msg }); emit({ type: 'done' });
+    }
+  } finally {
+    runs.delete(runId);
+  }
+}
+
+async function pollinationsFallback(opts, emit, ctrl) {
+  const prompt = P.composePrompt({ prompt: opts.prompt, history: opts.history, system: opts.system });
+  const url = 'https://text.pollinations.ai/' + encodeURIComponent(prompt.slice(-6000)) + '?model=' + encodeURIComponent(opts.model || 'openai');
+  const r = await fetch(url, { signal: ctrl.signal });
+  if (!r.ok) throw new Error(`Pollinations HTTP ${r.status} (gratisgränsen är ca 1 förfrågan / 15 s)`);
+  emit({ type: 'text', value: await r.text() });
+  emit({ type: 'done' });
+}
+
+// ---------------- Fönster ----------------
+function createWindow() {
+  win = new BrowserWindow({
+    width: 1440, height: 900, minWidth: 900, minHeight: 600,
+    backgroundColor: '#0d1020',
+    title: 'Kanvas',
+    autoHideMenuBar: true,
+    titleBarStyle: process.platform === 'win32' ? 'hidden' : 'default',
+    titleBarOverlay: process.platform === 'win32' ? { color: '#00000000', symbolColor: '#9aa3c7', height: 36 } : undefined,
+    webPreferences: {
+      preload: path.join(__dirname, 'preload.cjs'),
+      contextIsolation: true,
+      nodeIntegration: false,
+      webviewTag: true,
+      sandbox: false,
+    },
+  });
+  if (isDev) win.loadURL(process.env.VITE_DEV_SERVER_URL);
+  else win.loadFile(path.join(__dirname, '..', 'dist', 'index.html'));
+  win.webContents.setWindowOpenHandler(({ url }) => { if (/^https?:/.test(url)) shell.openExternal(url); return { action: 'deny' }; });
+}
+
+// ---------------- System: prestanda, autostart, håll vaken ----------------
+const { powerSaveBlocker } = require('electron');
+let awakeId = null;
+ipcMain.handle('sys:metrics', () => {
+  const m = app.getAppMetrics();
+  const labels = { Browser: 'Huvudprocess', Tab: 'Fönster', GPU: 'Grafik', Utility: 'Tjänster' };
+  const rows = m.map((x) => ({ type: labels[x.type] || x.type, mem: x.memory.workingSetSize * 1024, cpu: x.cpu.percentCPUUsage }));
+  return {
+    rows, totalMem: rows.reduce((a, r) => a + r.mem, 0), totalCpu: rows.reduce((a, r) => a + r.cpu, 0),
+    free: os.freemem(), total: os.totalmem(), agents: runs.size, version: app.getVersion(),
+    electron: process.versions.electron, platform: `${process.platform} ${os.release()}`,
+  };
+});
+ipcMain.handle('sys:login', (_e, v) => {
+  if (typeof v === 'boolean') app.setLoginItemSettings({ openAtLogin: v });
+  return app.getLoginItemSettings().openAtLogin;
+});
+ipcMain.handle('sys:awake', (_e, v) => {
+  if (typeof v === 'boolean') {
+    if (v && awakeId == null) awakeId = powerSaveBlocker.start('prevent-app-suspension');
+    if (!v && awakeId != null) { powerSaveBlocker.stop(awakeId); awakeId = null; }
+  }
+  return awakeId != null;
+});
+ipcMain.handle('sys:userData', () => app.getPath('userData'));
+
+ipcMain.handle('window:setOverlay', (_e, color, symbol) => {
+  try { if (process.platform === 'win32') win.setTitleBarOverlay({ color, symbolColor: symbol }); } catch { /* ej stöd */ }
+});
+
+app.whenReady().then(createWindow);
+app.on('window-all-closed', () => { for (const r of runs.values()) r.cancel(); app.quit(); });
