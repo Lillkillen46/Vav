@@ -157,12 +157,12 @@ export const useStore = create((set, get) => ({
     const canvasPath = `${d}/Start.canvas`;
     const nodes = [];
     if (welcome) {
-      const chatPath = `${d}/chats/Assistent.chat`;
+      const chatPath = `${d}/Assistent.chat`;
       const chat = newChat({ title: 'Assistent', assistant: true, provider: 'pollinations', model: 'openai',
         messages: [{ role: 'assistant', text: 'Hej! Jag är din assistent i Väv. Be mig ändra utseendet ("gör allt grått med Apple-känsla"), bygga ett kort ("en att-göra-lista") eller skriva en anteckning.\n\nVälj vilken AI jag ska använda uppe till höger – Pollinations fungerar direkt utan inloggning.', at: Date.now() }] });
       await api.vault.write(chatPath, chatToFile(chat));
       set({ chats: { ...get().chats, [chatPath]: chat } });
-      const notePath = `${d}/notes/Välkommen.md`;
+      const notePath = `${d}/Välkommen.md`;
       await api.vault.write(notePath, WELCOME_NOTE);
       nodes.push({ id: uid(), type: 'file', file: chatPath, x: 0, y: 0, width: 460, height: 560 });
       nodes.push({ id: uid(), type: 'file', file: notePath, x: 500, y: 0, width: 380, height: 420 });
@@ -352,18 +352,18 @@ export const useStore = create((set, get) => ({
     if (type === 'chat') {
       const prov = extra.provider || get().meta.defaultProvider;
       const pname = get().providers.find((x) => x.id === prov)?.name || 'Chatt';
-      const file = await uniquePath(`${d}/chats/${safeName(extra.title || pname)}.chat`, get().files);
+      const file = await uniquePath(`${d}/${safeName(extra.title || pname)}.chat`, get().files);
       const chat = newChat({ provider: prov, title: extra.title || pname, ...extra });
       await api.vault.write(file, chatToFile(chat));
       set({ chats: { ...get().chats, [file]: chat } });
       node = { id, type: 'chat', position, width: 440, height: 540, data: { file } };
     } else if (type === 'note') {
-      const file = await uniquePath(`${d}/notes/${safeName(extra.title || 'Anteckning')}.md`, get().files);
+      const file = await uniquePath(`${d}/${safeName(extra.title || 'Anteckning')}.md`, get().files);
       await api.vault.write(file, extra.text || '');
       set({ notes: { ...get().notes, [file]: extra.text || '' } });
       node = { id, type: 'note', position, width: 340, height: 320, data: { file } };
     } else if (type === 'card') {
-      const file = await uniquePath(`${d}/cards/${safeName(extra.title || 'Kort')}.html`, get().files);
+      const file = await uniquePath(`${d}/${safeName(extra.title || 'Kort')}.html`, get().files);
       await api.vault.write(file, extra.html || '');
       set({ cards: { ...get().cards, [file]: extra.html || '' } });
       node = { id, type: 'card', position, width: 380, height: 420, data: { file } };
@@ -389,6 +389,22 @@ export const useStore = create((set, get) => ({
   },
 
   // ================= Anteckningar / kort =================
+  async addNoteNamed(d, name) {
+    const p = await uniquePath(`${d}/${safeName(name)}.md`, get().files);
+    await api.vault.write(p, `# ${name}\n\n`);
+    set({ notes: { ...get().notes, [p]: `# ${name}\n\n` } });
+    await get().refreshFiles();
+    get().openTab({ kind: 'note', path: p });
+  },
+  async newFolder(parent, name) {
+    const p = `${parent}/${safeName(name)}`;
+    await api.vault.write(`${p}/.keep`, '');
+    await get().refreshFiles();
+  },
+  setNodeLook(p, id, patch) {
+    const c = get().canvases[p];
+    get().setCanvas(p, { ...c, nodes: c.nodes.map((n) => (n.id === id ? { ...n, data: { ...n.data, ...patch } } : n)) });
+  },
   setNote(p, text) { set({ notes: { ...get().notes, [p]: text } }); writeSoon(p, () => get().notes[p]); },
   setCard(p, html) { set({ cards: { ...get().cards, [p]: html } }); writeSoon(p, () => get().cards[p], 100); },
 

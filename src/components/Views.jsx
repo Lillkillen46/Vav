@@ -9,7 +9,7 @@ import { Popover, MenuItem, prompt2 } from './ui.jsx';
 import { base, ext, projectOf } from '../formats.js';
 
 const TAB_ICON = { home: I.home, canvas: I.canvas, focus: I.focus, note: I.note, chat: I.chat, card: I.card, web: I.web };
-const tabTitle = (t, chats) => (t.kind === 'home' ? 'Hem' : t.kind === 'chat' ? chats[t.path]?.title || base(t.path) : t.kind === 'web' ? (t.title || t.url || '').replace(/^https?:\/\//, '').slice(0, 28) : base(t.path));
+const tabTitle = (t, chats) => (t.kind === 'home' ? 'Cockpit' : t.kind === 'chat' ? chats[t.path]?.title || base(t.path) : t.kind === 'web' ? (t.title || t.url || '').replace(/^https?:\/\//, '').slice(0, 28) : base(t.path));
 
 function TabMenu({ t, anchor, onClose }) {
   const s = useStore.getState();
@@ -35,10 +35,12 @@ export function TabBar() {
   const [drag, setDrag] = useState(null);
   const [menu, setMenu] = useState(null);
   const split = useStore((s) => s.meta.split);
+  const canv = useStore((s) => s.canvases);
+  const foc = useStore((s) => s.focus);
   const countFor = (t) => {
-    if (t.kind !== 'focus') return null;
-    const f = useStore.getState().focus[t.path];
-    return f?.items?.length || null;
+    if (t.kind === 'focus') return foc[t.path]?.items?.length || null;
+    if (t.kind === 'canvas') return canv[t.path]?.nodes.filter((n) => n.type === 'chat').length || null;
+    return null;
   };
   return (
     <div className="tabbar drag-region">
@@ -113,7 +115,7 @@ export function HomeView() {
   return (
     <div className="home-view nowheel">
       <div className="home-head">
-        <h1>Hem</h1>
+        <h1>Cockpit</h1>
         <div className="home-stats">
           <span><b>{working}</b> jobbar</span><span><b>{list.length}</b> chattar</span><span><b>{ready.length}</b> AI redo</span>
         </div>
@@ -217,8 +219,10 @@ export function NoteView({ path }) {
   const words = (text || '').trim().split(/\s+/).filter(Boolean).length;
   return (
     <div className="doc-view">
-      <div className="doc-bar">
-        <I.note /><b>{base(path)}</b><span className="faint">{words} ord</span>
+      <div className="doc-bar crumbs-bar static">
+        <button className="icon-btn small"><I.arrowLeft size={14} /></button>
+        <button className="icon-btn small dim"><I.arrowRight size={14} /></button>
+        <span className="crumb">{path.split('/').slice(0, -1).join(' / ')}</span><span className="crumb-sep">/</span><b>{base(path)}</b><span className="faint" style={{ marginLeft: 10 }}>{words} ord</span>
         <div className="grow" />
         <div className="seg"><button className={!preview ? 'on' : ''} onClick={() => setPreview(false)}>Skriv</button><button className={preview ? 'on' : ''} onClick={() => setPreview(true)}>Läs</button></div>
       </div>

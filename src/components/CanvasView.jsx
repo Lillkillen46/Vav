@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import { ReactFlow, ReactFlowProvider, Background, BackgroundVariant, MiniMap, Controls, useReactFlow, MarkerType } from '@xyflow/react';
 import { useStore } from '../store.js';
 import { nodeTypes, CanvasCtx } from './Nodes.jsx';
-import { I } from './Icons.jsx';
+import { I, ProviderDot } from './Icons.jsx';
 import { Popover, MenuItem, prompt2 } from './ui.jsx';
 import { base, projectOf } from '../formats.js';
 
@@ -42,82 +42,61 @@ function RemotePanel({ anchor, onClose }) {
   );
 }
 
+function AddMenu({ path, anchor, onClose, at }) {
+  const s = useStore.getState();
+  const providers = useStore((st) => st.providers);
+  const ready = providers.filter((p) => p.ready);
+  const add = (type, extra) => { s.addNode(path, type, at(), extra); onClose(); };
+  return (
+    <Popover anchor={anchor} onClose={onClose} width={250} align="right">
+      <div className="menu-head">Ny chatt</div>
+      {(ready.length ? ready : providers).slice(0, 8).map((p) => (
+        <MenuItem key={p.id} icon={<ProviderDot id={p.id} size={14} />} onClick={() => add('chat', { provider: p.id, model: p.models?.[0] || '' })}>{p.name}</MenuItem>
+      ))}
+      <MenuItem icon={<I.spark />} onClick={() => add('chat', { title: 'Assistent', assistant: true, provider: ready[0]?.id || 'pollinations' })}>Assistent</MenuItem>
+      <div className="menu-sep" />
+      {s.plugin('notes') && <MenuItem icon={<I.note />} onClick={() => add('note')}>Anteckning</MenuItem>}
+      {s.plugin('web') && <MenuItem icon={<I.web />} onClick={async () => { onClose(); const u = await prompt2('Adress', 'http://localhost:3000'); if (u) s.addNode(path, 'web', at(), { url: /^https?:/.test(u) ? u : 'https://' + u }); }}>Webbsida</MenuItem>}
+      {s.plugin('cards') && <MenuItem icon={<I.card />} onClick={() => add('card', { title: 'Kort' })}>Kort</MenuItem>}
+      {s.plugin('terminal') && <MenuItem icon={<I.terminal />} onClick={() => add('terminal')}>Terminal</MenuItem>}
+      <MenuItem icon={<I.text />} onClick={() => add('text')}>Text</MenuItem>
+      <div className="menu-sep" />
+      <MenuItem icon={<I.frame />} onClick={() => add('frame')}>Ram</MenuItem>
+      {s.plugin('flows') && <MenuItem icon={<I.send />} onClick={() => add('start')}>Flöde: Start</MenuItem>}
+      {s.plugin('flows') && <MenuItem icon={<I.focus />} onClick={() => add('choice')}>Flöde: Välj-kort</MenuItem>}
+      {s.plugin('flows') && <MenuItem icon={<I.spark />} onClick={async () => { onClose(); await buildCouncil(path, at()); }}>Mall: tre skribenter + råd</MenuItem>}
+    </Popover>
+  );
+}
+
 function RightBar({ path }) {
   const rf = useReactFlow();
-  const addNode = useStore((s) => s.addNode);
   const undo = useStore((s) => s.undoCanvas);
   const redo = useStore((s) => s.redoCanvas);
   const hist = useStore((s) => s.history[path]);
   const setUi = useStore((s) => s.setUi);
   const [remote, setRemote] = useState(null);
-  const mid = () => { const el = document.querySelector('.react-flow'); const r = el.getBoundingClientRect(); const p = rf.screenToFlowPosition({ x: r.left + r.width / 2, y: r.top + r.height / 2 }); return { x: p.x - 220, y: p.y - 270 }; };
+  const [add, setAdd] = useState(null);
+  const mid = () => { const el = document.querySelector('.react-flow'); const r = el.getBoundingClientRect(); const p = rf.screenToFlowPosition({ x: r.left + r.width / 2, y: r.top + r.height / 2 }); return { x: p.x - 220 + Math.random() * 40, y: p.y - 270 + Math.random() * 40 }; };
   return (
     <div className="rightbar">
-      <button title="Ny chatt (mitt på skärmen)" onClick={() => addNode(path, 'chat', mid())}><I.chat /></button>
-      <div className="rb-sep" />
-      <button title="Zooma in (Ctrl+=)" onClick={() => rf.zoomIn({ duration: 150 })}><I.plus /></button>
-      <button title="Zooma ut (Ctrl+−)" onClick={() => rf.zoomOut({ duration: 150 })}><I.minus /></button>
-      <div className="rb-sep" />
-      <button title="Ångra (Ctrl+Z)" disabled={!hist?.past.length} onClick={() => undo(path)}><I.undo /></button>
-      <button title="Gör om (Ctrl+Y)" disabled={!hist?.future.length} onClick={() => redo(path)}><I.redo /></button>
-      <div className="rb-sep" />
-      <button title="Remote: styr från mobilen" onClick={(e) => setRemote(e.currentTarget)}><I.phone /></button>
-      <button title="Mysigt fokus – bara chattarna (Ctrl+Shift+F)" onClick={() => setUi({ cosy: !useStore.getState().ui.cosy })}><I.expand /></button>
-      <button title="Visa allt" onClick={() => rf.fitView({ padding: 0.15, duration: 300 })}><I.focus /></button>
+      <div className="rb-group"><button title="Lägg till: chatt, anteckning, webbsida, kort…" onClick={(e) => setAdd(e.currentTarget)}><I.plusCircle /></button></div>
+      <div className="rb-group">
+        <button title="Zooma in (Ctrl+=)" onClick={() => rf.zoomIn({ duration: 150 })}><I.plus /></button>
+        <button title="Zooma ut (Ctrl+−)" onClick={() => rf.zoomOut({ duration: 150 })}><I.minus /></button>
+      </div>
+      <div className="rb-group">
+        <button title="Ångra (Ctrl+Z)" disabled={!hist?.past.length} onClick={() => undo(path)}><I.undo /></button>
+        <button title="Gör om (Ctrl+Y)" disabled={!hist?.future.length} onClick={() => redo(path)}><I.redo /></button>
+      </div>
+      <div className="rb-group"><button title="Remote: styr från mobilen" onClick={(e) => setRemote(e.currentTarget)}><I.phone /></button></div>
+      <div className="rb-group">
+        <button title="Mysigt fokus – bara chattarna (Ctrl+Shift+F)" onClick={() => setUi({ cosy: !useStore.getState().ui.cosy })}><I.fullscreen /></button>
+        <button title="Visa allt" onClick={() => rf.fitView({ padding: 0.12, duration: 300 })}><I.fit /></button>
+        <button title="Kortkommandon" onClick={() => setUi({ settings: 'shortcuts' })}><I.help /></button>
+      </div>
       {remote && <RemotePanel anchor={remote} onClose={() => setRemote(null)} />}
-    </div>
-  );
-}
-
-function Dock({ path, selectedChats }) {
-  const addNode = useStore((s) => s.addNode);
-  const createFocus = useStore((s) => s.createFocus);
-  const providers = useStore((s) => s.providers);
-  const rf = useReactFlow();
-  const [anchor, setAnchor] = useState(null);
-  const [flowMenu, setFlowMenu] = useState(null);
-  const plugin = useStore((s) => s.plugin);
-  useStore((s) => s.meta.plugins);
-  const center = () => {
-    const el = document.querySelector('.react-flow');
-    const r = el.getBoundingClientRect();
-    const p = rf.screenToFlowPosition({ x: r.left + r.width / 2, y: r.top + r.height / 2 });
-    return { x: p.x - 200 + (Math.random() * 60 - 30), y: p.y - 240 + (Math.random() * 60 - 30) };
-  };
-  const ready = providers.filter((p) => p.ready);
-  return (
-    <div className="dock">
-      <button className="dock-btn" onClick={(e) => setAnchor(e.currentTarget)}><I.chat /><span>Chatt</span></button>
-      {plugin('notes') && <button className="dock-btn" onClick={() => addNode(path, 'note', center())}><I.note /><span>Anteckning</span></button>}
-      {plugin('web') && <button className="dock-btn" onClick={async () => { const u = await prompt2('Adress eller sökning', 'http://localhost:3000'); if (u) addNode(path, 'web', center(), { url: /^https?:/.test(u) ? u : 'https://' + u }); }}><I.web /><span>Webb</span></button>}
-      {plugin('cards') && <button className="dock-btn" onClick={() => addNode(path, 'card', center(), { title: 'Kort' })}><I.card /><span>Kort</span></button>}
-      {plugin('flows') && <button className="dock-btn" onClick={(e) => setFlowMenu(e.currentTarget)}><I.link /><span>Flöde</span></button>}
-      <button className="dock-btn" onClick={() => addNode(path, 'text', center())}><I.text /><span>Text</span></button>
-      <div className="dock-sep" />
-      <button className={`dock-btn${selectedChats.length ? ' hot' : ''}`} disabled={!selectedChats.length}
-        onClick={() => createFocus(projectOf(path), selectedChats, selectedChats.length === 1 ? 'Fokus' : `Fokus ${selectedChats.length}`)}>
-        <I.focus /><span>Fokus{selectedChats.length ? ` (${selectedChats.length})` : ''}</span>
-      </button>
-      <button className="dock-btn" title="Visa allt" onClick={() => rf.fitView({ padding: 0.15, duration: 300 })}><I.expand /></button>
-      {flowMenu && (
-        <Popover anchor={flowMenu} onClose={() => setFlowMenu(null)} width={270}>
-          <div className="menu-head">Flöde</div>
-          <MenuItem icon={<I.send />} onClick={() => { addNode(path, 'start', center()); setFlowMenu(null); }}><div>Start</div><div className="mi-sub">Skickar en prompt till alla pilar</div></MenuItem>
-          <MenuItem icon={<I.focus />} onClick={() => { addNode(path, 'choice', center()); setFlowMenu(null); }}><div>Välj-kort</div><div className="mi-sub">Du väljer ett av svaren, sen fortsätter det</div></MenuItem>
-          <MenuItem icon={<I.frame />} onClick={() => { addNode(path, 'frame', center()); setFlowMenu(null); }}><div>Ram</div><div className="mi-sub">Samla ett flöde visuellt</div></MenuItem>
-          <MenuItem icon={<I.spark />} onClick={async () => { setFlowMenu(null); await buildCouncil(path, center()); }}><div>Mall: tre skribenter + råd</div><div className="mi-sub">Start → 3 chattar → vänta på alla → råd → välj</div></MenuItem>
-        </Popover>
-      )}
-      {anchor && (
-        <Popover anchor={anchor} onClose={() => setAnchor(null)} width={260}>
-          <div className="menu-head">Ny chatt med…</div>
-          {(ready.length ? ready : providers).map((p) => (
-            <MenuItem key={p.id} onClick={() => { addNode(path, 'chat', center(), { provider: p.id, model: p.models?.[0] || '' }); setAnchor(null); }} hint={p.ready ? '' : '⚠'}>{p.name}</MenuItem>
-          ))}
-          <div className="menu-sep" />
-          <MenuItem icon={<I.spark />} onClick={() => { addNode(path, 'chat', center(), { title: 'Assistent', assistant: true, provider: ready[0]?.id || 'pollinations' }); setAnchor(null); }}>Assistent (bygger kort & skins)</MenuItem>
-        </Popover>
-      )}
+      {add && <AddMenu path={path} anchor={add} onClose={() => setAdd(null)} at={mid} />}
     </div>
   );
 }
@@ -156,9 +135,15 @@ function Inner({ path }) {
     setCtx({ x: e.clientX, y: e.clientY, pos: rf.screenToFlowPosition({ x: e.clientX, y: e.clientY }) });
   }, [rf]);
 
+  const onDbl = (e) => {
+    if (!e.target.classList?.contains('react-flow__pane') && !e.target.closest?.('.frame')) return;
+    if (e.target.closest?.('.frame-head')) return;
+    const pos = rf.screenToFlowPosition({ x: e.clientX, y: e.clientY });
+    addNode(path, 'chat', { x: pos.x - 210, y: pos.y - 40 }, e.shiftKey ? { view: 'terminal', termKey: Date.now() } : {});
+  };
   if (!canvas) return <div className="center-msg">Laddar…</div>;
   return (
-    <>
+    <div className="flow-host" onDoubleClick={onDbl}>
       <ReactFlow
         nodes={canvas.nodes} edges={edges} nodeTypes={nodeTypes}
         onNodesChange={(c) => onNodesChange(path, c)}
@@ -171,7 +156,7 @@ function Inner({ path }) {
         onPaneContextMenu={onPaneContext}
         onEdgeClick={(e, edge) => setEdgeMenu({ x: e.clientX, y: e.clientY, edge })}
         deleteKeyCode={['Delete']}
-        snapToGrid={!!meta.snap} snapGrid={[11, 11]}
+        snapToGrid={!!meta.snap} snapGrid={[11, 11]} zoomOnDoubleClick={false}
         panOnScroll selectionKeyCode="Shift" multiSelectionKeyCode={['Control', 'Meta']}
         proOptions={{ hideAttribution: true }}
       >
@@ -179,7 +164,12 @@ function Inner({ path }) {
         {meta.plugins?.minimap !== false && <MiniMap pannable zoomable className="minimap" nodeColor="var(--k-line-strong)" maskColor="rgb(0 0 0 / 0.25)" />}
 
       </ReactFlow>
-      <Dock path={path} selectedChats={selectedChats} />
+      {selectedChats.length > 1 && (
+        <div className="multi-bar">
+          <span>{selectedChats.length} chattar markerade</span>
+          <button onClick={() => useStore.getState().createFocus(projectOf(path), selectedChats, `Fokus ${selectedChats.length}`)}><I.focus size={13} /> Fokus</button>
+        </div>
+      )}
       <RightBar path={path} />
       {edgeMenu && (
         <Popover anchor={{ getBoundingClientRect: () => ({ left: edgeMenu.x, right: edgeMenu.x, top: edgeMenu.y, bottom: edgeMenu.y }) }} onClose={() => setEdgeMenu(null)} width={260}>
@@ -201,9 +191,10 @@ function Inner({ path }) {
           <MenuItem icon={<I.focus />} onClick={() => { addNode(path, 'choice', ctx.pos); setCtx(null); }}>Välj-kort</MenuItem>
           <MenuItem icon={<I.frame />} onClick={() => { addNode(path, 'frame', ctx.pos); setCtx(null); }}>Ram</MenuItem>
           <MenuItem icon={<I.text />} onClick={() => { addNode(path, 'text', ctx.pos); setCtx(null); }}>Text</MenuItem>
+          <MenuItem icon={<I.terminal />} onClick={() => { addNode(path, 'terminal', ctx.pos); setCtx(null); }}>Terminal</MenuItem>
         </Popover>
       )}
-    </>
+    </div>
   );
 }
 
@@ -211,11 +202,11 @@ export default function CanvasView({ path }) {
   const d = projectOf(path);
   return (
     <div className="canvas-wrap">
-      <div className="crumbs-left">
-        <button className="icon-btn small" title="Tillbaka" onClick={() => history.back()}><I.back size={13} /></button>
-        <button className="icon-btn small" title="Framåt" onClick={() => history.forward()}><I.chevron size={13} /></button>
+      <div className="crumbs-bar">
+        <button className="icon-btn small" title="Tillbaka"><I.arrowLeft size={14} /></button>
+        <button className="icon-btn small dim" title="Framåt"><I.arrowRight size={14} /></button>
+        <span className="crumb">{path.split('/').slice(0, -1).join(' / ')}</span><span className="crumb-sep">/</span><b>{base(path)}</b>
       </div>
-      <div className="crumbs"><span>{d}</span><span className="crumb-sep">/</span><b>{base(path)}</b></div>
       <CanvasCtx.Provider value={path}><ReactFlowProvider key={path}><Inner path={path} /></ReactFlowProvider></CanvasCtx.Provider>
     </div>
   );

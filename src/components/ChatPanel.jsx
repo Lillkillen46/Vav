@@ -39,7 +39,7 @@ function ProviderPicker({ chat, onPick }) {
   const groups = useMemo(() => { const g = {}; for (const p of providers) (g[p.groupName] ||= []).push(p); return g; }, [providers]);
   return (
     <>
-      <button className="prov-btn nodrag" onClick={(e) => { loadProviders(); setAnchor(e.currentTarget); }}><ProviderDot id={chat.provider} size={12} />{(cur?.name || chat.provider).replace(/ (Code|CLI|Agent)$/, '')}<I.chevron size={10} className="down" /></button>
+      <button className="prov-btn nodrag" onClick={(e) => { loadProviders(); setAnchor(e.currentTarget); }}>{(cur?.name || chat.provider).replace(/ (Code|CLI|Agent)$/, '')}<I.chevron size={10} className="down" /></button>
       {anchor && (
         <Popover anchor={anchor} onClose={() => setAnchor(null)} width={290}>
           {Object.entries(groups).map(([g, list]) => (
@@ -61,19 +61,21 @@ function ProviderPicker({ chat, onPick }) {
 }
 
 // ---------- Modellväljare (i skrivrutan) ----------
+const MODEL_NAMES = { '': 'Standard', opus: 'Opus', sonnet: 'Sonnet', haiku: 'Haiku', openai: 'GPT (gratis)', 'gemini-2.5-pro': 'Gemini 2.5 Pro', 'gemini-2.5-flash': 'Gemini 2.5 Flash' };
+export const modelName = (m) => MODEL_NAMES[m || ''] || String(m).replace(/^(.)/, (c) => c.toUpperCase());
 function ModelPicker({ chat, onPick }) {
   const [anchor, setAnchor] = useState(null);
   const [models, setModels] = useState([]);
   return (
     <>
       <button className="model-btn" onClick={async (e) => { setAnchor(e.currentTarget); setModels(await window.vav.providers.models(chat.provider)); }}>
-        {chat.model || 'standard'}<I.chevron size={9} className="down" />
+        {modelName(chat.model)}<I.chevron size={9} className="down" />
       </button>
       {anchor && (
         <Popover anchor={anchor} onClose={() => setAnchor(null)} width={270}>
           <div className="menu-head">Modell</div>
           <div className="menu-scroll">
-            {models.map((m) => <MenuItem key={m || 'std'} active={m === chat.model} onClick={() => { onPick({ model: m }); setAnchor(null); }}>{m || 'standard'}</MenuItem>)}
+            {models.map((m) => <MenuItem key={m || 'std'} active={m === chat.model} onClick={() => { onPick({ model: m }); setAnchor(null); }}>{modelName(m)}</MenuItem>)}
           </div>
           <MenuItem icon={<I.plus />} onClick={async () => { const m = await prompt2('Ange modellnamn', chat.model); if (m != null) onPick({ model: m.trim() }); setAnchor(null); }}>Annan modell…</MenuItem>
         </Popover>
@@ -155,7 +157,7 @@ function Steps({ tools }) {
   return (
     <div className="steps nodrag">
       <button className="steps-head" onClick={() => setOpen(!open)}>
-        <I.chevron size={10} className={open ? 'open' : ''} /><span>{tools.length} {tools.length === 1 ? 'steg' : 'steg'}</span><span className="steps-last">{lastT}</span>
+        <I.chevron size={10} className={open ? 'open' : ''} /><span className="steps-n">{tools.length} steg</span><span className="steps-dot">·</span><span className="steps-last">{lastT}</span>
       </button>
       {open && <div className="steps-list">{tools.slice(-60).map((t, j) => <div key={j}>{t}</div>)}</div>}
     </div>
@@ -167,6 +169,10 @@ function ChatMenu({ path, chat, anchor, onClose }) {
   const set = (patch) => s.setChat(path, patch);
   return (
     <Popover anchor={anchor} onClose={onClose} width={260} align="right">
+      <div className="menu-head">Behörigheter</div>
+      <MenuItem icon={<I.lock />} active={chat.permission !== 'full'} onClick={() => set({ permission: 'safe' })}><div>Säker</div><div className="mi-sub">Får ändra filer, frågar inte om annat</div></MenuItem>
+      <MenuItem icon={<I.unlock />} active={chat.permission === 'full'} onClick={() => set({ permission: 'full' })}><div>Full åtkomst</div><div className="mi-sub">Får köra allt utan att fråga</div></MenuItem>
+      <div className="menu-sep" />
       <MenuItem icon={<I.bell />} active={chat.notify} onClick={() => set({ notify: !chat.notify })}>Avisera när klar</MenuItem>
       <MenuItem icon={<I.spark />} active={chat.assistant} onClick={() => set({ assistant: !chat.assistant })}><div>Assistentläge</div><div className="mi-sub">Får byta skin och bygga kort</div></MenuItem>
       <MenuItem icon={<I.note />} onClick={async () => { const v = await prompt2('Instruktioner för den här chatten', chat.instructions); if (v != null) set({ instructions: v }); onClose(); }}>Instruktioner…</MenuItem>
@@ -241,21 +247,20 @@ function Composer({ path, chat, providerName }) {
           {options.map((o) => <MenuItem key={o.label} icon={pop.kind === '@' ? (o.kind === '.md' ? <I.note /> : o.kind === '.chat' ? <I.chat /> : <I.card />) : <I.spark />} onClick={() => pick(o)}>{o.label}</MenuItem>)}
         </div>
       )}
-      <textarea ref={ta} className="nowheel" rows={1} value={text} placeholder={voiceMsg || `Fråga ${providerName}…`} onChange={onChange}
+      <textarea ref={ta} className="nowheel" rows={2} value={text} placeholder={voiceMsg || `Fråga ${providerName}…`} onChange={onChange}
         onKeyDown={(e) => {
           if (pop && options.length && (e.key === 'Enter' || e.key === 'Tab')) { e.preventDefault(); pick(options[0]); return; }
           if (e.key === 'Escape') setPop(null);
           if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); submit(); }
         }} />
       <div className="composer-row">
-        <button className="cbtn" title="Bifoga en fil" onClick={attach}><I.plus size={13} /></button>
         <ModelPicker chat={chat} onPick={(patch) => setChat(path, patch)} />
-        <button className={`cbtn${chat.permission === 'full' ? ' warn' : ''}`} title={chat.permission === 'full' ? 'Full åtkomst – klicka för Säker' : 'Säker: får ändra filer, frågar om annat – klicka för Full åtkomst'} onClick={() => setChat(path, { permission: chat.permission === 'full' ? 'safe' : 'full' })}>{chat.permission === 'full' ? <I.unlock size={13} /> : <I.lock size={13} />}</button>
+        {chat.permission === 'full' && <span className="perm-flag" title="Full åtkomst – ändra i ⋯-menyn">full åtkomst</span>}
         <div className="grow" />
-        <button className={`cbtn mic${rec ? ' on' : ''}`} title="Rösttyping (lokalt)" onClick={toggleMic}><I.mic size={13} /></button>
+        <button className={`cbtn mic${rec ? ' on' : ''}`} title="Rösttyping (lokalt)" onClick={toggleMic}><I.mic size={14} /></button>
         {working
-          ? <button className="send-btn stop" title="Stoppa" onClick={() => stop(path)}><I.stop size={12} /></button>
-          : <button className="send-btn" title="Skicka (Enter) · högerklicka för att skicka senare" disabled={!text.trim()} onClick={submit} onContextMenu={(e) => { e.preventDefault(); if (text.trim()) setSched(e.currentTarget); }}><I.send size={13} /></button>}
+          ? <button className="send-btn stop" title="Stoppa" onClick={() => stop(path)}><I.stop size={11} /></button>
+          : <button className="send-btn" title="Skicka (Enter) · högerklicka för att skicka senare" disabled={!text.trim()} onClick={submit} onContextMenu={(e) => { e.preventDefault(); if (text.trim()) setSched(e.currentTarget); }}><I.send size={14} /></button>}
       </div>
       {sched && (
         <Popover anchor={sched} onClose={() => setSched(null)} width={220} align="right">
@@ -274,7 +279,7 @@ function terminalCommand(chat) {
   return { gemini: 'gemini', copilot: 'copilot', cursor: 'cursor-agent', qwen: 'qwen', opencode: 'opencode' }[chat.provider] || '';
 }
 
-export default function ChatPanel({ path, compact = false, header = true, dragHandle = false }) {
+export default function ChatPanel({ path, compact = false, header = true, dragHandle = false, zoom = 1 }) {
   const chat = useStore((s) => s.chats[path]);
   const providers = useStore((s) => s.providers);
   const setChat = useStore((s) => s.setChat);
@@ -295,7 +300,7 @@ export default function ChatPanel({ path, compact = false, header = true, dragHa
   const short = pname.replace(/ (Code|CLI|Agent)$/, '');
 
   return (
-    <div className={`chat-panel${compact ? ' compact' : ''}`} style={{ '--tint': HUES[chat.provider] ?? 220 }}>
+    <div className={`chat-panel${compact ? ' compact' : ''}`} style={{ '--card-zoom': zoom }}>
       {header && (
         <div className={`chat-head${dragHandle ? ' drag-handle' : ''}`}>
           <span className={`status-dot ${chat.status}`} />
@@ -306,9 +311,9 @@ export default function ChatPanel({ path, compact = false, header = true, dragHa
             : <span className="chat-title" onDoubleClick={() => setEditing(true)} title="Dubbelklicka för att byta namn">{chat.assistant && <I.spark size={11} />}{chat.title}</span>}
           <ProviderPicker chat={chat} onPick={(patch) => setChat(path, patch)} />
           <div className="grow" />
+          {chat.view === 'terminal' && <button className="term-back nodrag" onClick={() => setChat(path, { view: 'chat' })}>← Chatt</button>}
           <FolderChip path={path} chat={chat} />
-          <button className={`icon-btn small nodrag${chat.view === 'terminal' ? ' on' : ''}`} title={chat.view === 'terminal' ? 'Tillbaka till chatten' : 'Öppna som terminal'} onClick={() => setChat(path, { view: chat.view === 'terminal' ? 'chat' : 'terminal', termKey: chat.view === 'terminal' ? chat.termKey : Date.now() })}><I.terminal size={13} /></button>
-          <button className="icon-btn small nodrag" onClick={(e) => setMenu(e.currentTarget)}><I.dots size={13} /></button>
+          <button className="icon-btn small nodrag head-more" onClick={(e) => setMenu(e.currentTarget)}><I.dots size={13} /></button>
           {menu && <ChatMenu path={path} chat={chat} anchor={menu} onClose={() => setMenu(null)} />}
         </div>
       )}
@@ -318,7 +323,7 @@ export default function ChatPanel({ path, compact = false, header = true, dragHa
       ) : <>
         <div className="messages nowheel nodrag" ref={scroller}
           onScroll={(e) => { const el = e.currentTarget; stick.current = el.scrollHeight - el.scrollTop - el.clientHeight < 40; }}>
-          {chat.messages.length === 0 && <div className="empty-chat"><ProviderDot id={chat.provider} size={26} /><div>Vad ska {short} göra?</div></div>}
+          {chat.messages.length === 0 && <div className="empty-chat"><ProviderDot id={chat.provider} size={22} /><div>Vad ska {short} göra?</div></div>}
           {chat.messages.map((m, i) => (
             <div key={i} className={`msg ${m.role}${m.system ? ' system' : ''}`}>
               {m.role === 'user' ? <div className="bubble">{m.text}</div> : (

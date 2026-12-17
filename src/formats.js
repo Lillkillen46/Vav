@@ -23,7 +23,8 @@ export function canvasFromFile(text) {
   try { j = JSON.parse(text || '{}'); } catch { j = {}; }
   const nodes = (j.nodes || []).map((n) => {
     const common = { id: n.id, position: { x: n.x || 0, y: n.y || 0 }, width: n.width || 420, height: n.height || 480 };
-    if (n.type === 'file') return { ...common, type: typeForFile(n.file), data: { file: n.file } };
+    const look = { ...(n.color ? { color: n.color } : {}), ...(n.vavZoom ? { zoom: n.vavZoom } : {}), ...(n.vavAlpha ? { alpha: n.vavAlpha } : {}) };
+    if (n.type === 'file') return { ...common, type: typeForFile(n.file), data: { file: n.file, ...look } };
     if (n.type === 'link') return { ...common, type: 'web', data: { url: n.url } };
     if (n.type === 'group') return { ...common, type: 'frame', zIndex: -1, data: { label: n.label || 'Flöde' } };
     if (n.vavKind === 'terminal') return { ...common, type: 'terminal', data: { command: n.text || '' } };
@@ -48,6 +49,9 @@ export function canvasToFile(c) {
       width: Math.round(n.width || n.measured?.width || 420),
       height: Math.round(n.height || n.measured?.height || 480),
     };
+    if (n.data?.color) out.color = n.data.color;
+    if (n.data?.zoom && n.data.zoom !== 1) out.vavZoom = n.data.zoom;
+    if (n.data?.alpha && n.data.alpha !== 1) out.vavAlpha = n.data.alpha;
     if (n.type === 'web') return { ...out, type: 'link', url: n.data.url || '' };
     if (n.type === 'frame') return { ...out, type: 'group', label: n.data.label || '' };
     if (n.type === 'text') return { ...out, type: 'text', text: n.data.text || '' };

@@ -11,19 +11,19 @@ const dark = (t) => ({ mode: 'dark', ...t });
 const light = (t) => ({ mode: 'light', ...t });
 
 const PAPER = {
-  chrome: '#f4f4f2', canvas: '#fbfbfa', raised: '#ffffff', overlay: '#ffffff', field: '#ffffff',
-  text: '#1d1d1f', muted: '#6e6e73', faint: '#9a9aa0', accent: '#4c5ef7', accentText: '#3d4fe0', onAccent: '#ffffff',
-  line: '#e4e4e2', lineStrong: '#d2d2cf', hover: 'rgb(0 0 0 / 0.05)', danger: '#d93a4a', success: '#2f9e64', warning: '#c77d1a', grid: '#e3e3e0',
+  chrome: '#f3f3f5', canvas: '#fafafb', raised: '#ffffff', overlay: '#ffffff', field: '#f1f1f4',
+  text: '#1b1c20', muted: '#5f6068', faint: '#9798a0', accent: '#3d4ef2', accentText: '#3343d6', onAccent: '#ffffff',
+  line: '#e3e3e8', lineStrong: '#d3d3da', hover: 'rgb(0 0 0 / 0.05)', danger: '#d93a4a', success: '#2f9e64', warning: '#c77d1a', grid: '#dcdce2',
 };
 
 export const BUILTIN_SKINS = {
   standard: dark({
-    name: 'Standard', tokens: {
-      chrome: '#18191c', canvas: '#1e1f22', raised: '#232428', overlay: '#26272b', field: '#1b1c1f',
-      text: '#e8e9ec', muted: '#a4a6ad', faint: '#6f727a', accent: '#4c5ef7', accentText: '#8b97ff', onAccent: '#ffffff',
-      line: '#2d2e33', lineStrong: '#3a3c42', hover: 'rgb(255 255 255 / 0.055)', danger: '#f0616d', success: '#4fc28a', warning: '#e6a845', grid: '#2e3035',
+    name: 'Klassisk', tokens: {
+      chrome: '#141518', canvas: '#191a1f', raised: '#191a1f', overlay: '#232429', field: '#24252a',
+      text: '#e7e7ea', muted: '#a1a2a8', faint: '#6a6b72', accent: '#3d4ef2', accentText: '#8e98ff', onAccent: '#ffffff',
+      line: '#2a2b31', lineStrong: '#35363d', hover: 'rgb(255 255 255 / 0.06)', danger: '#ef5b67', success: '#4cc38a', warning: '#e6a845', grid: '#2b2c33',
     },
-    light: PAPER, description: 'Som Väv kommer, mörkt eller ljust',
+    light: PAPER, description: 'Som Väv kommer – mörk eller ljus',
   }),
   midnatt: dark({
     name: 'Midnatt', tokens: {

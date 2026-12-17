@@ -22,7 +22,7 @@ const Toggle = ({ on, onChange }) => (
   <button className={`toggle${on ? ' on' : ''}`} onClick={(e) => { e.stopPropagation(); onChange(!on); }}><span /></button>
 );
 const Select = ({ value, onChange, options }) => (
-  <select className="sel" value={value} onChange={(e) => onChange(e.target.value)}>
+  <select className="set-select" value={value} onChange={(e) => onChange(e.target.value)}>
     {options.map(([v, l]) => <option key={v} value={v}>{l}</option>)}
   </select>
 );
@@ -362,14 +362,14 @@ function Customize() {
 
 const SECTIONS = [
   ['general', 'Allmänt', I.gear, General, ['Uppdateringar', 'Chattar', 'Valv', 'Start och körning', 'Remote', 'Integritet och data']],
-  ['performance', 'Prestanda', I.spark, Performance, ['Just nu', 'Rapport']],
-  ['ai', 'Leverantörer', I.chat, Providers, ['Anslutna', 'Fler', 'Dina egna']],
-  ['skills', 'Färdigheter', I.note, Skills, ['Lägg till', 'Dina färdigheter']],
-  ['assistant', 'Assistent', I.spark, Assistant, []],
-  ['shortcuts', 'Kortkommandon', I.code, Shortcuts, ['Filter', 'Canvas', 'App', 'Fasta tangenter']],
-  ['look', 'Utseende', I.palette, Appearance, ['Tema', 'Gränssnitt', 'Sidopanel', 'Canvas', 'Bakgrund', 'Rörelse']],
+  ['performance', 'Prestanda', I.gauge, Performance, ['Just nu', 'Rapport']],
+  ['ai', 'Leverantörer', I.cpu, Providers, ['Anslutna', 'Fler', 'Dina egna']],
+  ['skills', 'Färdigheter', I.layers, Skills, ['Lägg till', 'Dina färdigheter']],
+  ['assistant', 'Assistent', I.agent, Assistant, []],
+  ['shortcuts', 'Kortkommandon', I.keyboard, Shortcuts, ['Filter', 'Canvas', 'App', 'Fasta tangenter']],
+  ['look', 'Utseende', I.image, Appearance, ['Tema', 'Gränssnitt', 'Sidopanel', 'Canvas', 'Bakgrund', 'Rörelse']],
   ['customize', 'Anpassa', I.canvas, Customize, []],
-  ['about', 'Om', I.home, () => (
+  ['about', 'Om', I.info, () => (
     <Group id="Om">
       <Row title={<span className="prov-t"><span className="brand-mark" />Väv {window.vav.version || ''}</span>} desc="En lugn canvas för AI-agenter. Öppen källkod (MIT) av Lillkillen46." />
       <Row title="Källkod" desc="github.com/Lillkillen46/vav"><button className="sbtn" onClick={() => window.vav.openExternal('https://github.com/Lillkillen46/vav')}>Öppna</button></Row>
@@ -387,7 +387,8 @@ export default function Settings() {
   const shown = useMemo(() => SECTIONS.filter(([, label, , , subs]) => !q || (label + subs.join(' ')).toLowerCase().includes(q.toLowerCase())), [q]);
   const jump = (sub) => body.current?.querySelector(`[data-sec="${sub}"]`)?.scrollIntoView({ behavior: 'smooth', block: 'start' });
   return (
-    <Modal onClose={() => setUi({ settings: null })} width={1000}>
+    <Modal onClose={() => setUi({ settings: null })} width={1000} className="settings-modal">
+      <div className="set-titlebar">Inställningar · Väv {window.vav.version}</div>
       <div className="settings">
         <nav className="set-nav">
           <div className="set-search"><I.search /><input placeholder="Sök inställningar…" value={q} onChange={(e) => setQ(e.target.value)} /></div>
@@ -400,7 +401,7 @@ export default function Settings() {
           ))}
         </nav>
         <div className="set-body nowheel" ref={body}><div className="set-inner"><Comp /></div></div>
-        <button className="set-close icon-btn" onClick={() => setUi({ settings: null })}><I.x /></button>
+
       </div>
     </Modal>
   );
