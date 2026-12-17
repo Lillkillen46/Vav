@@ -157,11 +157,11 @@ ipcMain.handle('settings:get', () => {
   const s = readSettings();
   const keys = {};
   for (const id of Object.keys(s.keys || {})) keys[id] = !!s.keys[id];
-  return { vault: vaultRoot(), keys, customHttp: s.customHttp || { baseUrl: '' }, customCli: s.customCli || '', editor: s.editor || 'code' };
+  return { vault: vaultRoot(), keys, customHttp: s.customHttp || { baseUrl: '' }, customCli: s.customCli || '', editor: s.editor || 'code', prepareAgents: s.prepareAgents !== false };
 });
 ipcMain.handle('settings:set', (_e, patch) => {
   const s = readSettings();
-  for (const k of ['customHttp', 'customCli', 'editor']) if (k in patch) s[k] = patch[k];
+  for (const k of ['customHttp', 'customCli', 'editor', 'prepareAgents']) if (k in patch) s[k] = patch[k];
   writeSettings(s);
   return true;
 });
@@ -179,7 +179,7 @@ ipcMain.handle('providers:list', () => {
     let ready = true, reason = '';
     if (p.kind === 'cli') {
       if (p.id === 'customcli') { ready = !!s.customCli; reason = ready ? '' : 'Ställ in kommandot i Inställningar'; }
-      else { ready = !!P.findExecutable(p.cmd, A.agentEnv()); reason = ready ? '' : 'Inte installerad – klicka Installera'; }
+      else { ready = !!P.findExecutable(p.cmd, A.agentEnv()) || A.canInstall(p.id); reason = ready ? '' : 'Logga in under Inställningar → Leverantörer'; }
     } else if (!p.keyless && !p.fixedKey) {
       if (p.id === 'customhttp') { ready = !!s.customHttp?.baseUrl; reason = ready ? '' : 'Ställ in URL i Inställningar'; }
       else { ready = !!s.keys?.[p.id]; reason = ready ? '' : 'Lägg in en gratis nyckel i Inställningar'; }
@@ -234,9 +234,19 @@ ipcMain.handle('agent:run', (e, opts) => {
 });
 ipcMain.handle('agent:stop', (_e, runId) => { runs.get(runId)?.cancel(); });
 
-function runCli(p, opts) {
+async function runCli(p, opts) {
   const { runId } = opts;
   const emit = (ev) => send('agent:event', { runId, ...ev });
+  // Agenten laddas ner automatiskt första gången den används
+  if (!P.findExecutable(p.cmd, A.agentEnv()) && A.canInstall(p.id)) {
+    let stop = false;
+    runs.set(runId, { cancel: () => { stop = true; } });
+    emit({ type: 'status', value: `Gör i ordning ${p.name} – första gången tar det en liten stund…` });
+    const r = await A.ensure(p.id);
+    if (stop) { emit({ type: 'done', cancelled: true }); return; }
+    if (!r.ok) { emit({ type: 'error', value: `Kunde inte göra i ordning ${p.name}: ${r.error || 'okänt fel'}` }); emit({ type: 'done' }); return; }
+    emit({ type: 'status', value: '' });
+  }
   let inv;
   try { inv = P.buildCliInvocation(p, opts, readSettings()); } catch (err) { emit({ type: 'error', value: err.message }); emit({ type: 'done' }); return; }
   const cwd = opts.cwd && fs.existsSync(opts.cwd) ? opts.cwd : os.homedir();
@@ -276,6 +286,7 @@ function runCli(p, opts) {
     if (!cancelled && code !== 0 && code !== null) {
       const tail = P.stripAnsi(stderr).trim().split('\n').slice(-6).join('\n');
       emit({ type: 'error', value: `${p.name} avslutades med kod ${code}${tail ? '\n' + tail : ''}` });
+      if (A.loggedIn(p.id) === false || /log ?in|auth|credential|unauthori[sz]ed|api key/i.test(tail)) emit({ type: 'login', value: p.id });
     } else if (!cancelled && !gotText && stderr.trim()) {
       emit({ type: 'text', value: P.stripAnsi(stderr).trim().split('\n').slice(-10).join('\n') });
     }
@@ -477,7 +488,7 @@ ipcMain.handle('window:setOverlay', (_e, color, symbol) => {
 });
 
 U.init({ readSettings, writeSettings });
-A.init({ findExecutable: P.findExecutable, saveKey: (id, v) => { const s = readSettings(); s.keys = s.keys || {}; s.keys[id] = encrypt(v); writeSettings(s); } });
+A.init({ findExecutable: P.findExecutable, getSettings: () => readSettings(), saveKey: (id, v) => { const s = readSettings(); s.keys = s.keys || {}; s.keys[id] = encrypt(v); writeSettings(s); } });
 INST.init({ setAutostart });
 app.whenReady().then(() => { if (process.argv.includes('--uninstall')) return; createWindow(); ensureTray(); });
 app.on('window-all-closed', () => { if (readSettings().keepInTray && !quitting) return; for (const r of runs.values()) r.cancel(); app.quit(); });

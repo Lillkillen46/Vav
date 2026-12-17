@@ -916,3 +916,16 @@ h1, h2, h3, .brand, .chat-title, .kcard-title, .frame-label { letter-spacing: -0
 .iw-foot { margin-top: 14px; font-size: 11.5px; color: var(--k-faint); text-align: center; }
 .login-help { color: var(--k-muted); font-size: 13px; margin-bottom: 10px; line-height: 1.5; }
 .login-term { height: 380px; display: flex; border: 1px solid var(--glass-line); border-radius: 12px; overflow: hidden; background: #0d0e11; }
+
+/* ---------- Gör i ordning agent (inloggning) ---------- */
+.login-prep { display: flex; flex-direction: column; align-items: center; text-align: center; gap: 8px; padding: 34px 20px 26px; }
+.login-prep .lp-logo { margin-bottom: 6px; }
+.login-prep .lp-t { font-size: 15px; font-weight: 600; color: var(--text); }
+.login-prep .lp-d { font-size: 12.5px; color: var(--muted); max-width: 420px; line-height: 1.5; }
+.login-prep .lp-bar { width: 260px; height: 4px; border-radius: 4px; background: var(--field); overflow: hidden; margin-top: 10px; position: relative; }
+.login-prep .lp-bar span { position: absolute; inset: 0 auto 0 0; width: 38%; border-radius: 4px; background: var(--accent-grad, var(--accent)); animation: lp-slide 1.4s ease-in-out infinite; }
+@keyframes lp-slide { 0% { left: -40%; } 100% { left: 100%; } }
+.login-prep .lp-line { font: 11px/1.4 var(--mono, ui-monospace, monospace); color: var(--faint); max-width: 620px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.login-prep .lp-line.err { color: #ff8a8a; white-space: pre-wrap; text-align: left; }
+.msg-login { display: flex; align-items: center; gap: 10px; margin-top: 10px; }
+.msg-login span { font-size: 12px; color: var(--muted); }

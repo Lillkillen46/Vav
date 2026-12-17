@@ -7,6 +7,7 @@ import Settings from './components/Settings.jsx';
 import { TabBar, HomeView, FocusView, NoteView, ChatTab, CardTab, WebTab } from './components/Views.jsx';
 import { projectOf } from './formats.js';
 import { WALL_PRESETS } from './skins.js';
+import LoginModal from './components/LoginModal.jsx';
 import InstallWizard from './components/InstallWizard.jsx';
 
 function Toast() {
@@ -123,6 +124,7 @@ export default function App() {
       <Toast />
       {!IS_SECONDARY && <UpdatePill />}
       {!IS_SECONDARY && <InstallWizard />}
+      {ui.login && <LoginModal id={ui.login} onClose={() => useStore.getState().setUi({ login: null })} />}
     </div>
   );
 }

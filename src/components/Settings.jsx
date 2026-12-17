@@ -152,17 +152,6 @@ function Performance() {
   );
 }
 
-function LoginModal({ p, cmd, onClose }) {
-  const [k] = useState(Date.now());
-  return (
-    <Modal title={`Logga in på ${p.name}`} onClose={onClose} width={760}>
-      <div className="login-help">Följ stegen nedan. En webbläsare öppnas när du ska logga in – kom sedan tillbaka hit. Stäng när det står att du är inloggad.</div>
-      <div className="login-term"><Terminal id={`login-${p.id}-${k}`} cwd="" command={cmd} /></div>
-      <div className="row-end"><button className="btn primary" onClick={onClose}>Klar</button></div>
-    </Modal>
-  );
-}
-
 function Providers() {
   const providers = useStore((s) => s.providers);
   const loadProviders = useStore((s) => s.loadProviders);
@@ -170,30 +159,28 @@ function Providers() {
   const [ag, setAg] = useState({});
   const [busy, setBusy] = useState({});
   const [prog, setProg] = useState({});
-  const [login, setLogin] = useState(null);
+  const setLogin = (p) => useStore.getState().setUi({ login: p.id });
   const [open, setOpen] = useState(null);
   const [key, setKey] = useState('');
   const refresh = async () => { setAg(await window.vav.agents.status()); setCfg(await window.vav.settings.get()); loadProviders(); };
-  useEffect(() => { refresh(); return window.vav.agents.onProgress((v) => setProg((p) => ({ ...p, [v.id]: v.text.trim().split('\n').pop() }))); }, []);
+  const loginOpen = useStore((s) => s.ui.login);
+  useEffect(() => { if (!loginOpen) refresh(); }, [loginOpen]);
+  useEffect(() => window.vav.agents.onProgress((v) => {
+    if (v.state === 'start') setBusy((b) => ({ ...b, [v.id]: true }));
+    if (v.state === 'done') { setBusy((b) => ({ ...b, [v.id]: false })); refresh(); }
+    if (v.text) setProg((p) => ({ ...p, [v.id]: v.text.trim().split('\n').pop() }));
+  }), []);
   if (!cfg) return null;
   const saveKey = async (id, v) => { await window.vav.settings.setKey(id, v); setKey(''); refresh(); };
   const needsKey = (p) => p.kind === 'http' && !['pollinations', 'llm7', 'ollama', 'customhttp'].includes(p.id);
-  const doInstall = async (p) => {
-    setBusy((b) => ({ ...b, [p.id]: true }));
-    const r = await window.vav.agents.install(p.id);
-    setBusy((b) => ({ ...b, [p.id]: false }));
-    if (!r.ok) useStore.getState().toast(`Kunde inte installera ${p.name}: ${r.error}`);
-    await refresh();
-    if (r.ok) setLogin(p);
-  };
   const statusText = (p) => {
     const a = ag[p.id];
     if (p.kind === 'cli' && a) {
-      if (busy[p.id]) return `Installerar… ${prog[p.id] || ''}`;
-      if (!a.installed) return a.canInstall ? 'Inte installerad' : 'Installeras med Cursors egen installerare';
-      if (a.loggedIn === true) return 'Inloggad · Redo';
-      if (a.loggedIn === false) return 'Installerad · Inte inloggad';
-      return 'Installerad';
+      if (a.loggedIn === true && a.installed) return busy[p.id] ? 'Inloggad · uppdateras…' : 'Inloggad · Redo';
+      if (busy[p.id] || a.installing) return 'Görs i ordning i bakgrunden… du kan logga in redan nu';
+      if (a.loggedIn === true) return 'Inloggad · görs i ordning när du använder den';
+      if (!a.installed && !a.canInstall) return window.vav.platform === 'win32' ? 'Hämtas från Cursor' : 'Inte inloggad';
+      return 'Inte inloggad';
     }
     if (p.id === 'openrouter') return p.ready ? 'Ansluten · Gratismodeller slutar på :free' : 'Inte ansluten · Gratismodeller kräver inget kort';
     return p.ready ? (p.note || 'Redo') : p.reason;
@@ -201,9 +188,7 @@ function Providers() {
   const Action = ({ p }) => {
     const a = ag[p.id];
     if (p.kind === 'cli' && a && p.id !== 'customcli') {
-      if (busy[p.id]) return <button className="sbtn" disabled><span className="spin small" /> Installerar</button>;
-      if (!a.installed && a.canInstall) return <button className="sbtn primary-s" onClick={() => doInstall(p)}>Installera</button>;
-      if (!a.installed) return <button className="sbtn" onClick={() => window.vav.openExternal('https://cursor.com/cli')}>Hämta</button>;
+      if (!a.installed && !a.canInstall && window.vav.platform === 'win32') return <button className="sbtn" onClick={() => window.vav.openExternal('https://cursor.com/cli')}>Hämta</button>;
       if (a.loggedIn !== true) return <button className="sbtn primary-s" onClick={() => setLogin(p)}>Logga in</button>;
       return <button className="sbtn" onClick={() => setLogin(p)}>Logga in igen</button>;
     }
@@ -228,13 +213,16 @@ function Providers() {
       )}
     </>
   );
-  const isReady = (p) => (p.kind === 'cli' && ag[p.id] ? ag[p.id].installed && ag[p.id].loggedIn !== false : p.ready);
+  const isReady = (p) => (p.kind === 'cli' && ag[p.id] ? ag[p.id].loggedIn === true || (ag[p.id].installed && ag[p.id].loggedIn === null) : p.ready);
   const ready = providers.filter((p) => isReady(p) && !p.id.startsWith('custom'));
   const rest = providers.filter((p) => !isReady(p) && !p.id.startsWith('custom'));
   return (
     <>
       <Group id="Anslutna" title="Anslutna">{ready.length ? ready.map((p) => <ProvRow key={p.id} p={p} />) : <Row title="Inga ännu" desc="Pollinations och LLM7 fungerar utan inloggning." />}</Group>
-      <Group id="Kodagenter" title="Kodagenter">{rest.map((p) => <ProvRow key={p.id} p={p} />)}</Group>
+      <Group id="Kodagenter" title="Kodagenter">
+        {rest.map((p) => <ProvRow key={p.id} p={p} />)}
+        <Row title="Håll agenterna redo" desc="Väv laddar ner och uppdaterar kodagenterna själv i bakgrunden – du behöver bara logga in."><Toggle on={cfg.prepareAgents !== false} onChange={async (v) => { await window.vav.settings.set({ prepareAgents: v }); if (v) window.vav.agents.prepareAll(); refresh(); }} /></Row>
+      </Group>
       <Group id="Dina egna" title="Dina egna">
         <Row title={<span className="prov-t"><span className="plus-ic"><I.plus /></span>Eget API</span>} desc="Valfritt OpenAI-kompatibelt API (LM Studio, vLLM, Together …)">
           <input className="field" placeholder="https://…/v1" value={cfg.customHttp.baseUrl} onChange={(e) => setCfg({ ...cfg, customHttp: { baseUrl: e.target.value } })} onBlur={() => { window.vav.settings.set({ customHttp: cfg.customHttp }); loadProviders(); }} />
@@ -243,7 +231,6 @@ function Providers() {
           <input className="field" placeholder="kommando" value={cfg.customCli} onChange={(e) => setCfg({ ...cfg, customCli: e.target.value })} onBlur={() => { window.vav.settings.set({ customCli: cfg.customCli }); loadProviders(); }} />
         </Row>
       </Group>
-      {login && <LoginModal p={login} cmd={ag[login.id]?.loginCmd || login.id} onClose={() => { setLogin(null); setTimeout(refresh, 400); }} />}
     </>
   );
 }

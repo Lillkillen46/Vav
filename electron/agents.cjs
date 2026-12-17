@@ -1,6 +1,6 @@
 // Agenterna installeras och loggas in direkt i Väv – ingen Node.js eller terminal behövs.
 // Väv har med sig npm och kör det med sin egen inbyggda Node (Electron som Node).
-const { app, ipcMain, shell } = require('electron');
+const { app, ipcMain, shell, BrowserWindow } = require('electron');
 const path = require('path');
 const fs = require('fs');
 const os = require('os');
@@ -19,8 +19,13 @@ const PACKAGES = {
 // Kommandot som loggar in (körs i en terminal inne i Väv)
 const LOGIN = {
   claude: 'claude', codex: 'codex login', gemini: 'gemini', copilot: 'copilot',
-  qwen: 'qwen', opencode: 'opencode auth login', cursor: 'cursor-agent login',
+  qwen: 'qwen', opencode: 'opencode auth login',
+  cursor: process.platform === 'win32' ? 'cursor-agent login' : 'command -v cursor-agent >/dev/null 2>&1 || curl https://cursor.com/install -fsS | bash; "$HOME/.local/bin/cursor-agent" login || cursor-agent login',
 };
+// Ordning när Väv förbereder agenterna i bakgrunden
+const PREPARE_ORDER = ['claude', 'codex', 'gemini', 'qwen', 'copilot', 'opencode'];
+const CMD = { claude: 'claude', codex: 'codex', gemini: 'gemini', copilot: 'copilot', qwen: 'qwen', opencode: 'opencode', cursor: 'cursor-agent' };
+const broadcast = (ch, payload) => { for (const w of BrowserWindow.getAllWindows()) if (!w.isDestroyed()) w.webContents.send(ch, payload); };
 const home = os.homedir();
 const exists = (p) => { try { return fs.existsSync(p); } catch { return false; } };
 // Var varje AI sparar sin inloggning
@@ -30,7 +35,7 @@ const LOGGED_IN = {
   gemini: () => exists(path.join(home, '.gemini', 'oauth_creds.json')) || !!process.env.GEMINI_API_KEY,
   qwen: () => exists(path.join(home, '.qwen', 'oauth_creds.json')),
   opencode: () => exists(path.join(home, '.local', 'share', 'opencode', 'auth.json')),
-  copilot: () => exists(path.join(home, '.copilot', 'config.json')) || null,
+  copilot: () => exists(path.join(home, '.copilot', 'config.json')) || !!(process.env.GH_TOKEN || process.env.GITHUB_TOKEN || process.env.COPILOT_GITHUB_TOKEN),
   cursor: () => exists(path.join(home, '.cursor', 'cli-config.json')) || null,
 };
 
@@ -102,12 +107,40 @@ function agentEnv(base = process.env) {
   return { ...base, [key]: [...extra, base[key] || ''].join(path.delimiter) };
 }
 
-const installing = new Map(); // id -> { log }
-async function install(id, sender) {
+const installing = new Map(); // id -> child
+let queue = Promise.resolve(); // en npm-körning åt gången (annars krockar de i samma mapp)
+const pending = new Map(); // id -> Promise
+let finder = null;
+const isInstalled = (id) => !!finder?.(CMD[id], agentEnv());
+
+// Se till att en agent finns – laddas ner automatiskt första gången. Användaren behöver aldrig "installera".
+function ensure(id) {
+  if (!PACKAGES[id]) return Promise.resolve({ ok: isInstalled(id) });
+  if (isInstalled(id)) return Promise.resolve({ ok: true });
+  if (pending.has(id)) return pending.get(id);
+  const p = (queue = queue.then(() => (isInstalled(id) ? { ok: true } : install(id)), () => install(id)));
+  pending.set(id, p);
+  p.finally(() => pending.delete(id));
+  return p;
+}
+
+const stampFile = () => path.join(agentsDir(), 'updated.json');
+// Förbered alla agenter i bakgrunden och håll dem uppdaterade (en gång per dygn)
+async function prepareAll(getSettings) {
+  if (getSettings?.().prepareAgents === false) return;
+  for (const id of PREPARE_ORDER) { if (getSettings?.().prepareAgents === false) return; await ensure(id); }
+  let last = 0;
+  try { last = JSON.parse(fs.readFileSync(stampFile(), 'utf8')).at || 0; } catch { /* första gången */ }
+  if (Date.now() - last < 24 * 3600 * 1000) return;
+  for (const id of PREPARE_ORDER) if (isInstalled(id)) await (queue = queue.then(() => install(id, null, true), () => install(id, null, true)));
+  try { fs.writeFileSync(stampFile(), JSON.stringify({ at: Date.now() })); } catch { /* ok */ }
+}
+
+async function install(id, _sender, quiet = false) {
   const pkg = PACKAGES[id];
   if (!pkg) return { ok: false, error: 'Kan inte installeras automatiskt' };
   let cli = npmCli();
-  if (!cli) { try { cli = await ensureNpm(sender); } catch (err) { return { ok: false, error: 'Kunde inte hämta npm: ' + err.message }; } }
+  if (!cli) { try { cli = await ensureNpm({ send: broadcast }); } catch (err) { return { ok: false, error: 'Kunde inte hämta npm: ' + err.message }; } }
   if (!cli) return { ok: false, error: 'npm saknas' };
   fs.mkdirSync(agentsDir(), { recursive: true });
   if (!exists(path.join(agentsDir(), 'package.json'))) fs.writeFileSync(path.join(agentsDir(), 'package.json'), '{"name":"vav-agents","private":true}');
@@ -115,15 +148,18 @@ async function install(id, sender) {
   return new Promise((resolve) => {
     const env = { ...agentEnv(), ELECTRON_RUN_AS_NODE: '1', npm_config_update_notifier: 'false', npm_config_fund: 'false', npm_config_audit: 'false' };
     env.PATH = [shimDir(), env.PATH || env.Path].join(path.delimiter);
-    const child = spawn(process.execPath, [cli, 'install', `${pkg}@latest`, '--no-save', '--loglevel', 'error'], { cwd: agentsDir(), env, windowsHide: true });
+    // Sparas i agents/package.json – annars tar npm bort de andra agenterna vid nästa installation
+    const child = spawn(process.execPath, [cli, 'install', `${pkg}@latest`, '--loglevel', 'error'], { cwd: agentsDir(), env, windowsHide: true });
     let log = '';
-    const push = (d) => { log += d; sender?.send('agents:progress', { id, text: String(d).slice(-300) }); };
+    if (!quiet) broadcast('agents:progress', { id, state: 'start', text: '' });
+    const push = (d) => { log += d; if (!quiet) broadcast('agents:progress', { id, text: String(d).slice(-300) }); };
     child.stdout.on('data', push);
     child.stderr.on('data', push);
     installing.set(id, child);
-    child.on('error', (e) => { installing.delete(id); resolve({ ok: false, error: e.message }); });
+    child.on('error', (e) => { installing.delete(id); broadcast('agents:progress', { id, state: 'done', ok: false }); resolve({ ok: false, error: e.message }); });
     child.on('close', (code) => {
       installing.delete(id);
+      if (!quiet) broadcast('agents:progress', { id, state: 'done', ok: code === 0 });
       resolve(code === 0 ? { ok: true } : { ok: false, error: log.trim().split('\n').slice(-6).join('\n') || `npm avslutades med kod ${code}` });
     });
   });
@@ -133,11 +169,10 @@ function status(findExecutable) {
   const env = agentEnv();
   const out = {};
   for (const id of Object.keys(LOGIN)) {
-    const cmd = { claude: 'claude', codex: 'codex', gemini: 'gemini', copilot: 'copilot', qwen: 'qwen', opencode: 'opencode', cursor: 'cursor-agent' }[id];
-    const installed = !!findExecutable(cmd, env);
+    const installed = !!findExecutable(CMD[id], env);
     let loggedIn = null;
     try { loggedIn = LOGGED_IN[id]?.() ?? null; } catch { loggedIn = null; }
-    out[id] = { installed, loggedIn, canInstall: !!PACKAGES[id], loginCmd: LOGIN[id], installing: installing.has(id) };
+    out[id] = { installed, loggedIn, canInstall: !!PACKAGES[id], loginCmd: LOGIN[id], installing: installing.has(id) || pending.has(id) };
   }
   return out;
 }
@@ -173,10 +208,16 @@ function openRouterConnect(saveKey) {
   });
 }
 
-function init({ findExecutable, saveKey }) {
+const loggedIn = (id) => { try { return LOGGED_IN[id]?.() ?? null; } catch { return null; } };
+
+function init({ findExecutable, saveKey, getSettings }) {
+  finder = findExecutable;
   ipcMain.handle('agents:status', () => status(findExecutable));
-  ipcMain.handle('agents:install', (e, id) => install(id, e.sender));
+  ipcMain.handle('agents:install', (_e, id) => ensure(id));
+  ipcMain.handle('agents:ensure', (_e, id) => ensure(id));
+  ipcMain.handle('agents:prepareAll', () => { prepareAll(getSettings); return true; });
+  app.whenReady().then(() => setTimeout(() => prepareAll(getSettings).catch(() => {}), 8000));
   ipcMain.handle('agents:openrouter', () => openRouterConnect(saveKey));
 }
 
-module.exports = { init, agentEnv };
+module.exports = { init, agentEnv, ensure, loggedIn, canInstall: (id) => !!PACKAGES[id] };

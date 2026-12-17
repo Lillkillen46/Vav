@@ -27,7 +27,8 @@ export function StatusPill({ chat }) {
 
 function WorkingLine({ chat }) {
   const now = useNow(true);
-  return <div className="working-line"><span className="pulse-dot" />Jobbar · {mmss(now - chat.startedAt)}</div>;
+  const st = chat.messages?.[chat.messages.length - 1]?.status;
+  return <div className="working-line"><span className="pulse-dot" />{st || 'Jobbar'} · {mmss(now - chat.startedAt)}</div>;
 }
 
 // ---------- AI-väljare (bredvid titeln) ----------
@@ -330,7 +331,7 @@ export default function ChatPanel({ path, compact = false, header = true, dragHa
                 <>
                   <Steps tools={m.tools} />
                   {m.text ? <div className="md"><Markdown text={m.text} /></div> : null}
-                  {m.error && <div className="msg-error">{m.error}</div>}
+                  {m.error && <div className="msg-error">{m.error}{m.needsLogin && <div className="msg-login"><button className="btn primary" onClick={() => useStore.getState().setUi({ login: m.needsLogin })}>Logga in</button><span>Logga in en gång, sedan skicka igen.</span></div>}</div>}
                   {!m.streaming && (m.text || m.error) && !m.system && i > 0 && <ReplyFoot path={path} index={i} m={m} />}
                 </>
               )}

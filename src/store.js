@@ -58,7 +58,7 @@ export const useStore = create((set, get) => ({
   runs: {},                 // runId -> chatPath
   providers: [],
   customSkins: {},
-  ui: { palette: false, settings: null, toast: null, focusOn: null, cosy: false },
+  ui: { palette: false, settings: null, toast: null, focusOn: null, cosy: false, login: null },
   history: {}, // canvasPath -> { past: [], future: [] }
 
   // ================= Start =================
@@ -598,6 +598,9 @@ export const useStore = create((set, get) => ({
     else if (ev.type === 'tool') { last.tools = [...(last.tools || []), ev.value]; }
     else if (ev.type === 'session') { if (chat.sessionId !== ev.value) get().setChat(p, { sessionId: ev.value }); return; }
     else if (ev.type === 'error') { last.error = (last.error ? last.error + '\n' : '') + ev.value; }
+    else if (ev.type === 'status') { last.status = ev.value; }
+    else if (ev.type === 'login') { last.needsLogin = ev.value; }
+    if (ev.type === 'text' && last.status) last.status = '';
     msgs[msgs.length - 1] = last;
     if (ev.type !== 'done') { set({ chats: { ...get().chats, [p]: { ...chat, messages: msgs } } }); return; }
 
