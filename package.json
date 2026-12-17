@@ -15,7 +15,7 @@
     "dist:linux": "vite build && electron-builder --linux AppImage --x64 --publish never",
     "dist": "vite build && electron-builder --win zip --x64 --linux AppImage --publish never",
     "pack:app": "vite build && node scripts/pack-app.cjs",
-    "release": "npm version patch && git push --follow-tags"
+    "release": "npm version patch --no-git-tag-version && git commit -am \"Version $npm_package_version\" && git push"
   },
   "dependencies": {
     "@fontsource-variable/inter": "^5.3.2",

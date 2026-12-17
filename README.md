@@ -75,10 +75,10 @@ På CachyOS/Arch: kör AppImage direkt, eller `npm start`.
 ### Släppa en ny version
 
 ```bash
-npm run release        # höjer versionen (0.3.0 → 0.3.1), skapar taggen och pushar
+npm run release        # höjer versionen (0.3.1 → 0.3.2), committar och pushar
 ```
 
-GitHub Actions (`.github/workflows/release.yml`) bygger då `vav-app-*.zip`, Windows-zip och AppImage och lägger dem på en ny release. Alla som kör Väv får uppdateringen automatiskt.
+När versionsnumret på `main` ändras bygger GitHub Actions (`.github/workflows/release.yml`) `vav-app-*.zip`, Windows-zip och AppImage och lägger dem på en ny release. Alla som kör Väv får uppdateringen automatiskt.
 
 Lägger du till ett nytt npm-paket som körs i appen, höj `vavMinShell` i `package.json` till den nya versionen – då får användarna en länk till att ladda ner hela appen i stället för bara koden.
 
