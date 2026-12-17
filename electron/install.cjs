@@ -51,7 +51,7 @@ async function installWindows(opts) {
   const link = { target: exe, cwd: dest, description: 'Canvas för AI-agenter', appUserModelId: APP_ID, ...(fs.existsSync(ico) ? { icon: ico, iconIndex: 0 } : {}) };
   const desk = path.join(desktopDir(), `${NAME}.lnk`);
   const start = path.join(startMenuDir(), `${NAME}.lnk`);
-  if (opts.desktop) shell.writeShortcutLink(desk, 'create', link); else fs.rmSync(desk, { force: true });
+  if (opts.desktop) { fs.mkdirSync(path.dirname(desk), { recursive: true }); shell.writeShortcutLink(desk, 'create', link); } else fs.rmSync(desk, { force: true });
   if (opts.startMenu) { fs.mkdirSync(startMenuDir(), { recursive: true }); shell.writeShortcutLink(start, 'create', link); } else fs.rmSync(start, { force: true });
   // Syns under Inställningar → Appar och kan avinstalleras därifrån
   const key = 'HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\Vav';
@@ -80,7 +80,7 @@ function installLinux(opts) {
   fs.mkdirSync(appsDir, { recursive: true });
   if (opts.startMenu) fs.writeFileSync(path.join(appsDir, 'vav.desktop'), entry); else fs.rmSync(path.join(appsDir, 'vav.desktop'), { force: true });
   const desk = path.join(desktopDir(), 'vav.desktop');
-  if (opts.desktop) { fs.writeFileSync(desk, entry); fs.chmodSync(desk, 0o755); } else fs.rmSync(desk, { force: true });
+  if (opts.desktop) { fs.mkdirSync(path.dirname(desk), { recursive: true }); fs.writeFileSync(desk, entry); fs.chmodSync(desk, 0o755); } else fs.rmSync(desk, { force: true });
   return { exe: dest, dest };
 }
 
@@ -106,7 +106,8 @@ async function uninstall() {
     app.setLoginItemSettings({ openAtLogin: false, args: ['--hidden'] });
     const dir = m?.location || path.dirname(process.execPath);
     // Mappen kan inte tas bort medan Väv kör – gör det strax efter att vi stängt
-    spawn('cmd.exe', ['/c', `timeout /t 2 /nobreak >nul & rmdir /s /q "${dir}"`], { detached: true, stdio: 'ignore', windowsHide: true }).unref();
+    // ping som paus: "timeout" avbryts direkt när det inte finns något konsolfönster
+    spawn('cmd.exe', ['/d', '/s', '/c', `"ping -n 3 127.0.0.1 >nul & rmdir /s /q "${dir}""`], { detached: true, stdio: 'ignore', windowsHide: true, windowsVerbatimArguments: true }).unref();
   } else {
     for (const f of [path.join(os.homedir(), '.local', 'share', 'applications', 'vav.desktop'), path.join(desktopDir(), 'vav.desktop'), path.join(os.homedir(), '.config', 'autostart', 'vav.desktop')]) fs.rmSync(f, { force: true });
     if (m?.location) fs.rmSync(m.location, { force: true });
@@ -117,9 +118,10 @@ async function uninstall() {
 
 // Starta den installerade kopian strax efter att den här har stängts (bara en Väv åt gången)
 function relaunchFrom(exe) {
-  if (isWin) spawn('cmd.exe', ['/c', `timeout /t 1 /nobreak >nul & start "" "${exe}"`], { detached: true, stdio: 'ignore', windowsHide: true }).unref();
-  else spawn('/bin/sh', ['-c', `sleep 1; exec "${exe}"`], { detached: true, stdio: 'ignore' }).unref();
-  setTimeout(() => app.exit(0), 150);
+  // Släpp "bara en Väv åt gången"-låset först, annars stänger den nya kopian sig direkt
+  app.releaseSingleInstanceLock();
+  spawn(exe, [], { cwd: path.dirname(exe), detached: true, stdio: 'ignore' }).unref();
+  setTimeout(() => app.exit(0), 300);
 }
 
 function init({ setAutostart }) {
