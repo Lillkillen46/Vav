@@ -1,6 +1,6 @@
-# Kanvas
+# Väv
 
-![Kanvas](build/screenshot.png)
+![Väv](build/screenshot.png)
 
 En lugn, oändlig canvas för AI-agenter, för Windows och Linux (och macOS). Kör Claude Code, Codex, Gemini, Copilot, Ollama och gratismodeller sida vid sida, koppla ihop dem i flöden och låt den inbyggda assistenten bygga om arbetsytan åt dig.
 
@@ -13,9 +13,19 @@ En lugn, oändlig canvas för AI-agenter, för Windows och Linux (och macOS). K�
 - **Fokus** – markera chattar och klicka *Fokus*. Layouter: Rutnät, Scen, Remsa, Vägg.
 - **Översikt** – fastnålad första flik med alla agenter och deras senaste svar.
 - **Skins** – designtokens som byter allt. 11 inbyggda (Standard, Grafit, Nord, Dracula, Tokyonatt, Mocka …), egna accentfärger, och assistenten kan skapa nya: *"gör hela arbetsytan grå med Apple-känsla"*.
-- **Live-kort** – små HTML-appar som assistenten bygger, med sparad data (`kanvas.load()` / `kanvas.save()`).
+- **Live-kort** – små HTML-appar som assistenten bygger, med sparad data (`vav.load()` / `vav.save()`).
 - **Ctrl+K** – sök i canvasar, chattar (även innehåll), anteckningar och kommandon.
 - **Inställningar** – Allmänt, Prestanda (minne/CPU live), Leverantörer, Färdigheter, Assistent, Kortkommandon, Utseende, Anpassa (tillägg och skins).
+- **Delad vy & fönster** – dra en flik åt höger, eller högerklicka → *Öppna i nytt fönster* (t.ex. en fokusvy på andra skärmen). Webbsidor kan vara flikar.
+- **Markera och fråga** – klicka på ett element på en (localhost-)sida i ett webbkort, skriv vad som ska ändras; agenten får elementets selektor och en skärmbild.
+- **Ångra en tur (↶)** – varje tur tar en ögonblicksbild (skugg-git), ett klick lägger tillbaka alla filer agenten ändrade.
+- **Egen kopia** – kör en chatt i en egen git-gren/worktree och *Ta in* ändringarna när du är nöjd.
+- **Terminal** – öppna en chatt som terminal (samma Claude-session) eller lägg en terminal på canvasen.
+- **Skicka senare** – högerklicka på skicka-knappen (bra när du nått gränsen).
+- **Remote** – QR-kod, styr chattarna från mobilen över ditt eget wifi (skyddat med kod, ingen server).
+- **Bakgrunder & mysigt fokus** – animerade bakgrunder, egna bilder/videor, Ctrl+Shift+F för bara chattarna, F11 helskärm.
+- **Rösttyping** – lokalt med Whisper, ljudet lämnar aldrig datorn.
+- **Anteckningar** – `[[länkar]]`, klickbara uppgifter, tabeller och `#taggar`.
 
 ## AI-källor
 
@@ -32,7 +42,7 @@ CLI-agenterna använder din egen inloggning. Logga in en gång i terminalen (`cl
 ## Valvet (allt är vanliga filer)
 
 ```
-Kanvas/
+Väv/
   Mitt projekt/
     Start.canvas          ← JSON Canvas (öppnas även i Obsidian)
     Fokus.focus
@@ -41,7 +51,7 @@ Kanvas/
     cards/Att göra.html   (+ .data.json)
   skins/                  ← egna skins (JSON)
   skills/                 ← färdigheter (.md), används med /
-  .kanvas/                ← appens tillstånd, papperskorg, assistentens filer
+  .vav/                ← appens tillstånd, papperskorg, assistentens filer
 ```
 
 ## Kom igång

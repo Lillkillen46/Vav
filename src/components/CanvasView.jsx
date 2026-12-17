@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { ReactFlow, ReactFlowProvider, Background, BackgroundVariant, MiniMap, Controls, useReactFlow, MarkerType } from '@xyflow/react';
 import { useStore } from '../store.js';
-import { nodeTypes } from './Nodes.jsx';
+import { nodeTypes, CanvasCtx } from './Nodes.jsx';
 import { I } from './Icons.jsx';
 import { Popover, MenuItem, prompt2 } from './ui.jsx';
 import { base, projectOf } from '../formats.js';
@@ -19,6 +19,54 @@ async function buildCouncil(path, at) {
   const c = useStore.getState().canvases[path];
   const e = (a, b, mode = 'direct') => ({ id: Math.random().toString(36).slice(2, 10), source: a.id, target: b.id, sourceHandle: 'out', targetHandle: 'in', label: mode === 'all' ? 'vänta på alla' : undefined, data: { rule: '', mode } });
   s.setCanvas(path, { ...c, edges: [...c.edges, ...writers.map((w) => e(start, w)), ...writers.map((w) => e(w, council, 'all')), e(council, choice)] });
+}
+
+function RemotePanel({ anchor, onClose }) {
+  const [st, setSt] = useState(null);
+  useEffect(() => { window.vav.remote.status().then(setSt); }, []);
+  return (
+    <Popover anchor={anchor} onClose={onClose} width={300} align="right">
+      <div className="remote">
+        <b>Väv Remote</b>
+        <div className="faint">Chatta med dina agenter från mobilen på samma wifi. Inget går via någon server.</div>
+        {!st?.on && <button className="btn primary wide" onClick={async () => setSt(await window.vav.remote.start())}>Slå på Remote</button>}
+        {st?.on && <>
+          {st.qr && <img className="qr" src={st.qr} alt="QR-kod" />}
+          <div className="faint">Skanna med mobilens kamera</div>
+          <button className="btn ghost wide" onClick={() => navigator.clipboard.writeText(st.url)}>Kopiera länken</button>
+          <code className="remote-url">{st.url.replace(/\?t=.*/, '')}</code>
+          <button className="btn ghost wide danger-text" onClick={async () => setSt(await window.vav.remote.stop())}>Stäng av och koppla från</button>
+        </>}
+      </div>
+    </Popover>
+  );
+}
+
+function RightBar({ path }) {
+  const rf = useReactFlow();
+  const addNode = useStore((s) => s.addNode);
+  const undo = useStore((s) => s.undoCanvas);
+  const redo = useStore((s) => s.redoCanvas);
+  const hist = useStore((s) => s.history[path]);
+  const setUi = useStore((s) => s.setUi);
+  const [remote, setRemote] = useState(null);
+  const mid = () => { const el = document.querySelector('.react-flow'); const r = el.getBoundingClientRect(); const p = rf.screenToFlowPosition({ x: r.left + r.width / 2, y: r.top + r.height / 2 }); return { x: p.x - 220, y: p.y - 270 }; };
+  return (
+    <div className="rightbar">
+      <button title="Ny chatt (mitt på skärmen)" onClick={() => addNode(path, 'chat', mid())}><I.chat /></button>
+      <div className="rb-sep" />
+      <button title="Zooma in (Ctrl+=)" onClick={() => rf.zoomIn({ duration: 150 })}><I.plus /></button>
+      <button title="Zooma ut (Ctrl+−)" onClick={() => rf.zoomOut({ duration: 150 })}><I.minus /></button>
+      <div className="rb-sep" />
+      <button title="Ångra (Ctrl+Z)" disabled={!hist?.past.length} onClick={() => undo(path)}><I.undo /></button>
+      <button title="Gör om (Ctrl+Y)" disabled={!hist?.future.length} onClick={() => redo(path)}><I.redo /></button>
+      <div className="rb-sep" />
+      <button title="Remote: styr från mobilen" onClick={(e) => setRemote(e.currentTarget)}><I.phone /></button>
+      <button title="Mysigt fokus – bara chattarna (Ctrl+Shift+F)" onClick={() => setUi({ cosy: !useStore.getState().ui.cosy })}><I.expand /></button>
+      <button title="Visa allt" onClick={() => rf.fitView({ padding: 0.15, duration: 300 })}><I.focus /></button>
+      {remote && <RemotePanel anchor={remote} onClose={() => setRemote(null)} />}
+    </div>
+  );
 }
 
 function Dock({ path, selectedChats }) {
@@ -129,9 +177,10 @@ function Inner({ path }) {
       >
         {meta.grid !== 'none' && <Background variant={{ dots: BackgroundVariant.Dots, lines: BackgroundVariant.Lines, cross: BackgroundVariant.Cross }[meta.grid] || BackgroundVariant.Dots} gap={meta.grid === 'lines' ? 32 : 22} size={meta.grid === 'cross' ? 6 : 1.3} color="var(--k-grid)" />}
         {meta.plugins?.minimap !== false && <MiniMap pannable zoomable className="minimap" nodeColor="var(--k-line-strong)" maskColor="rgb(0 0 0 / 0.25)" />}
-        <Controls position="top-right" showInteractive={false} className="canvas-controls" />
+
       </ReactFlow>
       <Dock path={path} selectedChats={selectedChats} />
+      <RightBar path={path} />
       {edgeMenu && (
         <Popover anchor={{ getBoundingClientRect: () => ({ left: edgeMenu.x, right: edgeMenu.x, top: edgeMenu.y, bottom: edgeMenu.y }) }} onClose={() => setEdgeMenu(null)} width={260}>
           <div className="menu-head">Pil</div>
@@ -162,8 +211,12 @@ export default function CanvasView({ path }) {
   const d = projectOf(path);
   return (
     <div className="canvas-wrap">
+      <div className="crumbs-left">
+        <button className="icon-btn small" title="Tillbaka" onClick={() => history.back()}><I.back size={13} /></button>
+        <button className="icon-btn small" title="Framåt" onClick={() => history.forward()}><I.chevron size={13} /></button>
+      </div>
       <div className="crumbs"><span>{d}</span><span className="crumb-sep">/</span><b>{base(path)}</b></div>
-      <ReactFlowProvider key={path}><Inner path={path} /></ReactFlowProvider>
+      <CanvasCtx.Provider value={path}><ReactFlowProvider key={path}><Inner path={path} /></ReactFlowProvider></CanvasCtx.Provider>
     </div>
   );
 }

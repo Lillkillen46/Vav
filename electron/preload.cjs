@@ -2,20 +2,34 @@ const { contextBridge, ipcRenderer } = require('electron');
 
 const inv = (ch) => (...a) => ipcRenderer.invoke(ch, ...a);
 
-contextBridge.exposeInMainWorld('kanvas', {
+contextBridge.exposeInMainWorld('vav', {
   platform: process.platform,
   vault: {
     root: inv('vault:root'), choose: inv('vault:choose'), list: inv('vault:list'),
     read: inv('vault:read'), write: inv('vault:write'), remove: inv('vault:delete'),
-    rename: inv('vault:rename'), reveal: inv('vault:reveal'),
+    rename: inv('vault:rename'), reveal: inv('vault:reveal'), writeDataUrl: inv('vault:writeDataUrl'), abs: inv('vault:abs'),
   },
   pickFolder: inv('dialog:pickFolder'),
+  pickFile: inv('dialog:pickFile'),
   openPath: inv('shell:openPath'),
   openExternal: inv('shell:openExternal'),
   openInEditor: inv('shell:openInEditor'),
   openTerminal: inv('shell:openTerminal'),
   notify: inv('notify'),
   setTitleOverlay: inv('window:setOverlay'),
+  git: { snapshot: inv('git:snapshot'), changes: inv('git:changes'), undo: inv('git:undo'), ownCopy: inv('git:ownCopy'), copyChanges: inv('git:copyChanges'), bringIn: inv('git:bringIn'), dropCopy: inv('git:dropCopy') },
+  term: {
+    create: inv('term:create'), write: inv('term:write'), resize: inv('term:resize'), kill: inv('term:kill'),
+    onData: (fn) => { const h = (_e, v) => fn(v); ipcRenderer.on('term:data', h); return () => ipcRenderer.removeListener('term:data', h); },
+    onExit: (fn) => { const h = (_e, v) => fn(v); ipcRenderer.on('term:exit', h); return () => ipcRenderer.removeListener('term:exit', h); },
+  },
+  win: { open: inv('win:open'), fullscreen: inv('win:fullscreen') },
+  wall: { add: inv('wall:add') },
+  remote: {
+    start: inv('remote:start'), stop: inv('remote:stop'), status: inv('remote:status'),
+    onSend: (fn) => { const h = (_e, v) => fn(v); ipcRenderer.on('remote:send', h); return () => ipcRenderer.removeListener('remote:send', h); },
+  },
+  onVaultChanged: (fn) => { const h = (_e, v) => fn(v); ipcRenderer.on('vault:changed', h); return () => ipcRenderer.removeListener('vault:changed', h); },
   sys: { metrics: inv('sys:metrics'), login: inv('sys:login'), awake: inv('sys:awake'), userData: inv('sys:userData') },
   settings: { get: inv('settings:get'), set: inv('settings:set'), setKey: inv('settings:setKey') },
   providers: { list: inv('providers:list'), models: inv('providers:models') },

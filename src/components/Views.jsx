@@ -1,14 +1,28 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import ReactMarkdown from 'react-markdown';
 import remarkGfm from 'remark-gfm';
 import { useStore } from '../store.js';
 import ChatPanel, { StatusPill } from './ChatPanel.jsx';
-import { CardFrame } from './Nodes.jsx';
+import { CardFrame, NoteMarkdown } from './Nodes.jsx';
 import { I, ProviderDot } from './Icons.jsx';
 import { Popover, MenuItem, prompt2 } from './ui.jsx';
 import { base, ext, projectOf } from '../formats.js';
 
-const TAB_ICON = { home: I.home, canvas: I.canvas, focus: I.focus, note: I.note, chat: I.chat, card: I.card };
+const TAB_ICON = { home: I.home, canvas: I.canvas, focus: I.focus, note: I.note, chat: I.chat, card: I.card, web: I.web };
+const tabTitle = (t, chats) => (t.kind === 'home' ? 'Hem' : t.kind === 'chat' ? chats[t.path]?.title || base(t.path) : t.kind === 'web' ? (t.title || t.url || '').replace(/^https?:\/\//, '').slice(0, 28) : base(t.path));
+
+function TabMenu({ t, anchor, onClose }) {
+  const s = useStore.getState();
+  return (
+    <Popover anchor={anchor} onClose={onClose} width={220}>
+      <MenuItem icon={<I.split />} onClick={() => { s.openRight(t); onClose(); }}>Flytta till höger</MenuItem>
+      <MenuItem icon={<I.window />} onClick={() => { s.openWindow(t); onClose(); }}>Öppna i nytt fönster</MenuItem>
+      <div className="menu-sep" />
+      {t.kind !== 'home' && <MenuItem icon={<I.x />} onClick={() => { s.closeTab(t.path); onClose(); }}>Stäng</MenuItem>}
+      <MenuItem onClick={() => { for (const x of s.meta.tabs) if (x.path !== t.path) s.closeTab(x.path); onClose(); }}>Stäng andra</MenuItem>
+    </Popover>
+  );
+}
 
 export function TabBar() {
   const tabs = useStore((s) => s.meta.tabs);
@@ -19,6 +33,8 @@ export function TabBar() {
   const moveTab = useStore((s) => s.moveTab);
   const newCanvas = useStore((s) => s.newCanvas);
   const [drag, setDrag] = useState(null);
+  const [menu, setMenu] = useState(null);
+  const split = useStore((s) => s.meta.split);
   const countFor = (t) => {
     if (t.kind !== 'focus') return null;
     const f = useStore.getState().focus[t.path];
@@ -32,12 +48,12 @@ export function TabBar() {
         const n = countFor(t);
         return (
           <div key={t.path} draggable={t.kind !== 'home'}
-            onDragStart={() => setDrag(i)} onDragOver={(e) => e.preventDefault()} onDrop={() => { if (drag != null && drag !== i) moveTab(drag, i); setDrag(null); }}
-            className={`tab no-drag${active === t.path ? ' active' : ''}${t.kind === 'home' ? ' pinned' : ''}`}
-            onClick={() => openTab(t)} onAuxClick={(e) => e.button === 1 && closeTab(t.path)}>
+            onDragStart={(e) => { setDrag(i); e.dataTransfer.setData('vav/tab', JSON.stringify(t)); }} onDragOver={(e) => e.preventDefault()} onDrop={() => { if (drag != null && drag !== i) moveTab(drag, i); setDrag(null); }}
+            onContextMenu={(e) => { e.preventDefault(); setMenu({ t, el: e.currentTarget }); }}
+            className={`tab no-drag${active === t.path ? ' active' : ''}${split?.path === t.path ? ' right' : ''}${t.kind === 'home' ? ' pinned' : ''}`}
+            onClick={() => (split?.path === t.path ? null : openTab(t))} onAuxClick={(e) => e.button === 1 && closeTab(t.path)}>
             <Icon size={13} />
-            {t.kind !== 'home' && <span className="tab-name">{t.kind === 'chat' ? chats[t.path]?.title || base(t.path) : base(t.path)}</span>}
-            {t.kind === 'home' && <span className="tab-name">Översikt</span>}
+            <span className="tab-name">{tabTitle(t, chats)}</span>
             {n != null && <span className="tab-count">{n}</span>}
             {working && <span className="spin small" />}
             {t.kind !== 'home' && <button className="tab-x" onClick={(e) => { e.stopPropagation(); closeTab(t.path); }}><I.x size={11} /></button>}
@@ -50,6 +66,32 @@ export function TabBar() {
         if (d) newCanvas(d);
       }}><I.plus size={13} /></button>
       <div className="grow" />
+      {menu && <TabMenu t={menu.t} anchor={menu.el} onClose={() => setMenu(null)} />}
+      <button className={`icon-btn no-drag${split ? ' on' : ''}`} title={split ? 'Stäng delad vy' : 'Delad vy: dra en flik hit åt höger'} onClick={() => (split ? useStore.getState().closeSplit() : null)}><I.split /></button>
+    </div>
+  );
+}
+
+// ---------------- Webbsida som flik ----------------
+export function WebTab({ tab }) {
+  const [url, setUrl] = useState(tab.url);
+  const wv = useRef(null);
+  useEffect(() => {
+    const el = wv.current; if (!el) return;
+    const nav = (e) => setUrl(e.url);
+    el.addEventListener('did-navigate', nav); el.addEventListener('did-navigate-in-page', nav);
+    return () => { el.removeEventListener('did-navigate', nav); el.removeEventListener('did-navigate-in-page', nav); };
+  }, []);
+  const go = () => { let v = url.trim(); if (!/^https?:/.test(v)) v = (v.startsWith('localhost') ? 'http://' : 'https://') + v; wv.current?.loadURL(v); };
+  return (
+    <div className="doc-view">
+      <div className="doc-bar">
+        <button className="icon-btn" onClick={() => wv.current?.goBack()}><I.back /></button>
+        <button className="icon-btn" onClick={() => wv.current?.reload()}><I.reload /></button>
+        <input className="url" value={url} onChange={(e) => setUrl(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && go()} />
+        <button className="icon-btn" title="Öppna i webbläsaren" onClick={() => window.vav.openExternal(url)}><I.expand /></button>
+      </div>
+      <webview ref={wv} src={tab.url} class="webview" partition="persist:vav-web" />
     </div>
   );
 }
@@ -71,7 +113,7 @@ export function HomeView() {
   return (
     <div className="home-view nowheel">
       <div className="home-head">
-        <h1>Översikt</h1>
+        <h1>Hem</h1>
         <div className="home-stats">
           <span><b>{working}</b> jobbar</span><span><b>{list.length}</b> chattar</span><span><b>{ready.length}</b> AI redo</span>
         </div>
@@ -171,7 +213,7 @@ export function FocusView({ path }) {
 export function NoteView({ path }) {
   const text = useStore((s) => s.notes[path]);
   const setNote = useStore((s) => s.setNote);
-  const [preview, setPreview] = useState(false);
+  const [preview, setPreview] = useState(true);
   const words = (text || '').trim().split(/\s+/).filter(Boolean).length;
   return (
     <div className="doc-view">
@@ -181,7 +223,7 @@ export function NoteView({ path }) {
         <div className="seg"><button className={!preview ? 'on' : ''} onClick={() => setPreview(false)}>Skriv</button><button className={preview ? 'on' : ''} onClick={() => setPreview(true)}>Läs</button></div>
       </div>
       {preview
-        ? <div className="doc-body md"><ReactMarkdown remarkPlugins={[remarkGfm]}>{text || ''}</ReactMarkdown></div>
+        ? <div className="doc-body md"><NoteMarkdown text={text || ''} path={path} onChange={(t) => setNote(path, t)} /></div>
         : <textarea className="doc-edit" value={text ?? ''} onChange={(e) => setNote(path, e.target.value)} placeholder="Skriv i Markdown…" />}
     </div>
   );

@@ -23,7 +23,7 @@ export const BUILTIN_SKINS = {
       text: '#e8e9ec', muted: '#a4a6ad', faint: '#6f727a', accent: '#4c5ef7', accentText: '#8b97ff', onAccent: '#ffffff',
       line: '#2d2e33', lineStrong: '#3a3c42', hover: 'rgb(255 255 255 / 0.055)', danger: '#f0616d', success: '#4fc28a', warning: '#e6a845', grid: '#2e3035',
     },
-    light: PAPER, description: 'Som Kanvas kommer, mörkt eller ljust',
+    light: PAPER, description: 'Som Väv kommer, mörkt eller ljust',
   }),
   midnatt: dark({
     name: 'Midnatt', tokens: {
@@ -109,7 +109,7 @@ export function applySkin(skin, { cardAlpha = 1 } = {}) {
   root.style.setProperty('--k-card-alpha', String(cardAlpha));
   root.dataset.mode = skin.mode || 'dark';
   root.dataset.blur = skin.blur ? '1' : '0';
-  window.kanvas?.setTitleOverlay?.('#00000000', skin.tokens?.muted || '#999');
+  window.vav?.setTitleOverlay?.('#00000000', skin.tokens?.muted || '#999');
 }
 
 export function validateSkin(obj) {
@@ -125,3 +125,13 @@ export function validateSkin(obj) {
   const wallpaper = typeof obj.wallpaper === 'string' && obj.wallpaper.length < 600 && !/url\(|[;{}]/i.test(obj.wallpaper) ? obj.wallpaper : '';
   return { name: String(obj.name || 'Eget skin').slice(0, 40), mode: obj.mode === 'light' ? 'light' : 'dark', tokens, wallpaper, blur: !!obj.blur };
 }
+
+// Förinställda bakgrunder (rena CSS, inga bilder behövs)
+export const WALL_PRESETS = {
+  aurora: { name: 'Norrsken', cls: 'anim-aurora', css: 'radial-gradient(60% 50% at 20% 20%, rgb(56 189 148 / .35), transparent 70%), radial-gradient(50% 45% at 80% 30%, rgb(124 108 255 / .35), transparent 70%), radial-gradient(70% 60% at 50% 100%, rgb(30 64 175 / .35), transparent 70%), #0b0f1a' },
+  natt: { name: 'Stjärnnatt', cls: 'anim-stars', css: 'radial-gradient(1px 1px at 10% 20%, #fff8, transparent), radial-gradient(1px 1px at 30% 70%, #fff6, transparent), radial-gradient(1.5px 1.5px at 60% 30%, #fffa, transparent), radial-gradient(1px 1px at 80% 60%, #fff7, transparent), radial-gradient(1px 1px at 45% 50%, #fff5, transparent), radial-gradient(1.5px 1.5px at 90% 15%, #fff9, transparent), linear-gradient(180deg, #070b1d 0%, #16204a 60%, #2b2a5c 100%)' },
+  skog: { name: 'Skog', cls: '', css: 'radial-gradient(80% 60% at 30% 10%, rgb(120 180 120 / .25), transparent 70%), linear-gradient(180deg, #0f1f17, #173225 60%, #0c1712)' },
+  solnedgang: { name: 'Solnedgång', cls: 'anim-drift', css: 'linear-gradient(160deg, #2a1440 0%, #6a2c5a 40%, #d0644a 75%, #f3a65a 100%)' },
+  trä: { name: 'Trä', cls: '', css: 'repeating-linear-gradient(92deg, rgb(0 0 0 / .08) 0 2px, transparent 2px 9px), linear-gradient(180deg, #5a3a22, #3f2716)' },
+  dimma: { name: 'Dimma', cls: 'anim-drift', css: 'radial-gradient(50% 40% at 30% 40%, rgb(255 255 255 / .10), transparent 70%), radial-gradient(40% 40% at 70% 60%, rgb(255 255 255 / .08), transparent 70%), linear-gradient(180deg, #2a2d33, #1c1e22)' },
+};

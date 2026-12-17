@@ -26,17 +26,18 @@ export function canvasFromFile(text) {
     if (n.type === 'file') return { ...common, type: typeForFile(n.file), data: { file: n.file } };
     if (n.type === 'link') return { ...common, type: 'web', data: { url: n.url } };
     if (n.type === 'group') return { ...common, type: 'frame', zIndex: -1, data: { label: n.label || 'Flöde' } };
-    if (n.kanvasKind === 'start') return { ...common, type: 'start', data: { prompt: n.text || '' } };
-    if (n.kanvasKind === 'choice') return { ...common, type: 'choice', data: { title: n.label || 'Välj', options: n.kanvasOptions || [], picked: n.kanvasPicked ?? null } };
+    if (n.vavKind === 'terminal') return { ...common, type: 'terminal', data: { command: n.text || '' } };
+    if (n.vavKind === 'start') return { ...common, type: 'start', data: { prompt: n.text || '' } };
+    if (n.vavKind === 'choice') return { ...common, type: 'choice', data: { title: n.label || 'Välj', options: n.vavOptions || [], picked: n.vavPicked ?? null } };
     return { ...common, type: 'text', data: { text: n.text || '' } };
   });
   const edges = (j.edges || []).map((e) => ({
     id: e.id, source: e.fromNode, target: e.toNode, label: e.label || undefined,
     sourceHandle: e.fromSide === 'right' || !e.fromSide ? 'out' : e.fromSide,
     targetHandle: e.toSide === 'left' || !e.toSide ? 'in' : e.toSide,
-    data: { rule: e.kanvasRule || '', mode: e.kanvasMode || 'direct' },
+    data: { rule: e.vavRule || '', mode: e.vavMode || 'direct' },
   }));
-  return { nodes, edges, viewport: j.kanvasViewport || null };
+  return { nodes, edges, viewport: j.vavViewport || null };
 }
 
 export function canvasToFile(c) {
@@ -50,21 +51,22 @@ export function canvasToFile(c) {
     if (n.type === 'web') return { ...out, type: 'link', url: n.data.url || '' };
     if (n.type === 'frame') return { ...out, type: 'group', label: n.data.label || '' };
     if (n.type === 'text') return { ...out, type: 'text', text: n.data.text || '' };
-    if (n.type === 'start') return { ...out, type: 'text', text: n.data.prompt || '', kanvasKind: 'start' };
-    if (n.type === 'choice') return { ...out, type: 'text', text: (n.data.options || []).join('\n\n---\n\n'), label: n.data.title, kanvasKind: 'choice', kanvasOptions: n.data.options || [], kanvasPicked: n.data.picked ?? null };
+    if (n.type === 'terminal') return { ...out, type: 'text', text: n.data.command || '', vavKind: 'terminal' };
+    if (n.type === 'start') return { ...out, type: 'text', text: n.data.prompt || '', vavKind: 'start' };
+    if (n.type === 'choice') return { ...out, type: 'text', text: (n.data.options || []).join('\n\n---\n\n'), label: n.data.title, vavKind: 'choice', vavOptions: n.data.options || [], vavPicked: n.data.picked ?? null };
     return { ...out, type: 'file', file: n.data.file };
   });
   const edges = c.edges.map((e) => ({
     id: e.id, fromNode: e.source, toNode: e.target, fromSide: 'right', toSide: 'left',
-    ...(e.label ? { label: e.label } : {}), ...(e.data?.rule ? { kanvasRule: e.data.rule } : {}), ...(e.data?.mode === 'all' ? { kanvasMode: 'all' } : {}),
+    ...(e.label ? { label: e.label } : {}), ...(e.data?.rule ? { vavRule: e.data.rule } : {}), ...(e.data?.mode === 'all' ? { vavMode: 'all' } : {}),
   }));
-  return JSON.stringify({ nodes, edges, ...(c.viewport ? { kanvasViewport: c.viewport } : {}) }, null, 2);
+  return JSON.stringify({ nodes, edges, ...(c.viewport ? { vavViewport: c.viewport } : {}) }, null, 2);
 }
 
 // ---------- Chatt ----------
 export function newChat(over = {}) {
   return {
-    format: 'kanvas-chat/1',
+    format: 'vav-chat/1',
     title: 'Ny chatt',
     provider: 'claude',
     model: '',
@@ -83,7 +85,7 @@ export function newChat(over = {}) {
   };
 }
 export function chatFromFile(text) {
-  try { const j = JSON.parse(text); if (j && j.format?.startsWith('kanvas-chat')) return { ...newChat(), ...j, status: j.status === 'working' ? 'idle' : j.status }; } catch { /* trasig */ }
+  try { const j = JSON.parse(text); if (j && j.format?.startsWith('vav-chat')) return { ...newChat(), ...j, status: j.status === 'working' ? 'idle' : j.status }; } catch { /* trasig */ }
   return null;
 }
 export const chatToFile = (c) => JSON.stringify(c, null, 2);
@@ -92,15 +94,15 @@ export const chatToFile = (c) => JSON.stringify(c, null, 2);
 export function focusFromFile(text) {
   try { const j = JSON.parse(text); return { layout: 'grid', items: [], ...j }; } catch { return { layout: 'grid', items: [] }; }
 }
-export const focusToFile = (f) => JSON.stringify({ format: 'kanvas-focus/1', ...f }, null, 2);
+export const focusToFile = (f) => JSON.stringify({ format: 'vav-focus/1', ...f }, null, 2);
 
 // ---------- Assistentens block ----------
-// ```kanvas-skin   {json}            -> nytt skin
-// ```kanvas-card Namn  <html>         -> nytt live-kort
-// ```kanvas-note Namn  markdown       -> ny anteckning
+// ```vav-skin   {json}            -> nytt skin
+// ```vav-card Namn  <html>         -> nytt live-kort
+// ```vav-note Namn  markdown       -> ny anteckning
 export function extractBlocks(text) {
   const out = [];
-  const re = /```kanvas-(skin|card|note)([^\n]*)\n([\s\S]*?)```/g;
+  const re = /```vav-(skin|card|note)([^\n]*)\n([\s\S]*?)```/g;
   let m;
   while ((m = re.exec(text))) out.push({ kind: m[1], name: m[2].trim(), body: m[3].trim() });
   return out;

@@ -3,6 +3,7 @@ import { useStore } from '../store.js';
 import { Modal } from './ui.jsx';
 import { I, ProviderDot } from './Icons.jsx';
 import { base } from '../formats.js';
+import { WALL_PRESETS } from '../skins.js';
 
 // ---------- Byggstenar (grupp-kort med rader, som en riktig inställningsapp) ----------
 const Group = ({ id, title, children }) => (
@@ -42,10 +43,10 @@ function General() {
   const [udata, setUdata] = useState('');
   const [editInstr, setEditInstr] = useState(false);
   useEffect(() => {
-    window.kanvas.settings.get().then(setCfg);
-    window.kanvas.sys.login().then(setLogin);
-    window.kanvas.sys.awake().then(setAwake);
-    window.kanvas.sys.userData().then(setUdata);
+    window.vav.settings.get().then(setCfg);
+    window.vav.sys.login().then(setLogin);
+    window.vav.sys.awake().then(setAwake);
+    window.vav.sys.userData().then(setUdata);
   }, []);
   if (!cfg) return null;
   return (
@@ -58,22 +59,27 @@ function General() {
           <button className="sbtn" onClick={() => setEditInstr(true)}>{s.meta.standing ? 'Ändra' : 'Lägg till'}</button>
         </Row>
         <Row title="Editor" desc="Används av ”Öppna i VS Code” på chattar.">
-          <Select value={cfg.editor} onChange={(v) => { setCfg({ ...cfg, editor: v }); window.kanvas.settings.set({ editor: v }); }} options={['code', 'cursor', 'zed', 'codium', 'windsurf'].map((x) => [x, x])} />
+          <Select value={cfg.editor} onChange={(v) => { setCfg({ ...cfg, editor: v }); window.vav.settings.set({ editor: v }); }} options={['code', 'cursor', 'zed', 'codium', 'windsurf'].map((x) => [x, x])} />
         </Row>
       </Group>
       <Group id="Valv" title="Valv">
         <Row title="Valvmapp" desc={cfg.vault}>
-          <button className="sbtn" onClick={() => window.kanvas.openPath(cfg.vault)}>Öppna</button>
-          <button className="sbtn" onClick={async () => { const v = await window.kanvas.vault.choose(); if (v) location.reload(); }}>Byt valv…</button>
+          <button className="sbtn" onClick={() => window.vav.openPath(cfg.vault)}>Öppna</button>
+          <button className="sbtn" onClick={async () => { const v = await window.vav.vault.choose(); if (v) location.reload(); }}>Byt valv…</button>
         </Row>
       </Group>
       <Group id="Start och körning" title="Start och körning">
-        <Row title="Starta Kanvas när jag loggar in" desc="Öppnar Kanvas när du loggar in på datorn."><Toggle on={login} onChange={async (v) => setLogin(await window.kanvas.sys.login(v))} /></Row>
-        <Row title="Håll datorn vaken" desc="Stoppar datorn från att somna så att agenter inte fryser mitt i."><Toggle on={awake} onChange={async (v) => setAwake(await window.kanvas.sys.awake(v))} /></Row>
+        <Row title="Starta Väv när jag loggar in" desc="Öppnar Väv när du loggar in på datorn."><Toggle on={login} onChange={async (v) => setLogin(await window.vav.sys.login(v))} /></Row>
+        <Row title="Håll datorn vaken" desc="Stoppar datorn från att somna så att agenter inte fryser mitt i."><Toggle on={awake} onChange={async (v) => setAwake(await window.vav.sys.awake(v))} /></Row>
+      </Group>
+      <Group id="Remote" title="Remote">
+        <Row title="Styr Väv från mobilen" desc="Skanna en QR-kod och chatta med dina agenter från telefonen på samma wifi. Inget går via någon server.">
+          <button className="sbtn" onClick={() => s.setUi({ settings: null, toast: { text: 'Klicka på mobil-ikonen till höger på canvasen', id: Date.now() } })}>Visa hur</button>
+        </Row>
       </Group>
       <Group id="Integritet och data" title="Integritet och data">
-        <Row title="Inga servrar" desc="Kanvas skickar ingenting någonstans. Prompter går direkt från datorn till den AI du valt." />
-        <Row title="Datamapp" desc={udata}><button className="sbtn" onClick={() => window.kanvas.openPath(udata)}>Öppna</button></Row>
+        <Row title="Inga servrar" desc="Väv skickar ingenting någonstans. Prompter går direkt från datorn till den AI du valt." />
+        <Row title="Datamapp" desc={udata}><button className="sbtn" onClick={() => window.vav.openPath(udata)}>Öppna</button></Row>
       </Group>
       {editInstr && (
         <Modal title="Instruktioner för alla chattar" onClose={() => setEditInstr(false)} width={560}>
@@ -91,7 +97,7 @@ function Performance() {
   const runs = useStore((s) => s.runs);
   useEffect(() => {
     let alive = true;
-    const tick = async () => { const r = await window.kanvas.sys.metrics(); if (alive) setM(r); };
+    const tick = async () => { const r = await window.vav.sys.metrics(); if (alive) setM(r); };
     tick(); const t = setInterval(tick, 2000);
     return () => { alive = false; clearInterval(t); };
   }, []);
@@ -101,7 +107,7 @@ function Performance() {
     <>
       <Group id="Just nu">
         <div className="perf">
-          <div className="perf-head"><b>Kanvas</b><span /><span className="perf-col">Minne</span><span className="perf-col">Processor</span></div>
+          <div className="perf-head"><b>Väv</b><span /><span className="perf-col">Minne</span><span className="perf-col">Processor</span></div>
           <div className="perf-row total"><b>Totalt</b><span /><b className="perf-col">{fmtMB(m.totalMem)}</b><b className="perf-col">{m.totalCpu.toFixed(0)}%</b></div>
           {m.rows.map((r, i) => (
             <div key={i} className="perf-row"><span>{r.type}</span><span className="bar"><i style={{ width: `${(r.mem / max) * 100}%` }} /></span><span className="perf-col">{fmtMB(r.mem)}</span><span className="perf-col">{r.cpu.toFixed(1)}%</span></div>
@@ -112,7 +118,7 @@ function Performance() {
       </Group>
       <Group id="Rapport" title="Rapport">
         <Row title="Kopiera en prestandarapport" desc="Versioner, datorn och siffrorna ovan som text. Inga namn, sökvägar, prompter eller nycklar.">
-          <button className="sbtn" onClick={() => navigator.clipboard.writeText(`Kanvas ${m.version} · Electron ${m.electron} · ${m.platform}\nMinne ${fmtMB(m.totalMem)} · CPU ${m.totalCpu.toFixed(0)}%\n` + m.rows.map((r) => `${r.type}: ${fmtMB(r.mem)} ${r.cpu.toFixed(1)}%`).join('\n'))}>Kopiera</button>
+          <button className="sbtn" onClick={() => navigator.clipboard.writeText(`Väv ${m.version} · Electron ${m.electron} · ${m.platform}\nMinne ${fmtMB(m.totalMem)} · CPU ${m.totalCpu.toFixed(0)}%\n` + m.rows.map((r) => `${r.type}: ${fmtMB(r.mem)} ${r.cpu.toFixed(1)}%`).join('\n'))}>Kopiera</button>
         </Row>
       </Group>
     </>
@@ -125,9 +131,9 @@ function Providers() {
   const [cfg, setCfg] = useState(null);
   const [open, setOpen] = useState(null);
   const [key, setKey] = useState('');
-  useEffect(() => { window.kanvas.settings.get().then(setCfg); loadProviders(); }, []);
+  useEffect(() => { window.vav.settings.get().then(setCfg); loadProviders(); }, []);
   if (!cfg) return null;
-  const saveKey = async (id, v) => { await window.kanvas.settings.setKey(id, v); setKey(''); setCfg(await window.kanvas.settings.get()); loadProviders(); };
+  const saveKey = async (id, v) => { await window.vav.settings.setKey(id, v); setKey(''); setCfg(await window.vav.settings.get()); loadProviders(); };
   const needsKey = (p) => p.kind === 'http' && !['pollinations', 'llm7', 'ollama', 'customhttp'].includes(p.id);
   const ProvRow = ({ p }) => (
     <>
@@ -140,13 +146,13 @@ function Providers() {
       </Row>
       {open === p.id && (
         <div className="sr-more">
-          {p.kind === 'cli' && p.id !== 'customcli' && <div className="sr-desc">Kanvas kör din egen inloggning i <code>{p.name}</code>. {p.ready ? 'Installerat och hittat i PATH.' : <>Installera med <code>{p.reason.replace('Installera: ', '')}</code> och logga in en gång i terminalen.</>}</div>}
+          {p.kind === 'cli' && p.id !== 'customcli' && <div className="sr-desc">Väv kör din egen inloggning i <code>{p.name}</code>. {p.ready ? 'Installerat och hittat i PATH.' : <>Installera med <code>{p.reason.replace('Installera: ', '')}</code> och logga in en gång i terminalen.</>}</div>}
           {needsKey(p) && (
             <div className="set-row">
               <input className="field grow" type="password" placeholder={cfg.keys[p.id] ? '•••••• sparad' : 'Klistra in nyckel'} value={key} onChange={(e) => setKey(e.target.value)} />
               <button className="sbtn" onClick={() => saveKey(p.id, key)}>Spara</button>
               {cfg.keys[p.id] && <button className="sbtn" onClick={() => saveKey(p.id, '')}>Ta bort</button>}
-              {p.keyUrl && <button className="sbtn" onClick={() => window.kanvas.openExternal(p.keyUrl)}>Skaffa gratis</button>}
+              {p.keyUrl && <button className="sbtn" onClick={() => window.vav.openExternal(p.keyUrl)}>Skaffa gratis</button>}
             </div>
           )}
           {p.keyless && <div className="sr-desc">Ingen inloggning eller nyckel behövs. {p.note}</div>}
@@ -159,13 +165,13 @@ function Providers() {
   return (
     <>
       <Group id="Anslutna" title="Anslutna">{ready.length ? ready.map((p) => <ProvRow key={p.id} p={p} />) : <Row title="Inga ännu" desc="Pollinations och LLM7 fungerar utan inloggning." />}</Group>
-      <Group id="Fler" title="Kanvas egna">{rest.map((p) => <ProvRow key={p.id} p={p} />)}</Group>
+      <Group id="Fler" title="Väv egna">{rest.map((p) => <ProvRow key={p.id} p={p} />)}</Group>
       <Group id="Dina egna" title="Dina egna">
         <Row title={<span className="prov-t"><span className="plus-ic"><I.plus /></span>Eget API</span>} desc="Valfritt OpenAI-kompatibelt API (LM Studio, vLLM, Together …)">
-          <input className="field" placeholder="https://…/v1" value={cfg.customHttp.baseUrl} onChange={(e) => setCfg({ ...cfg, customHttp: { baseUrl: e.target.value } })} onBlur={() => { window.kanvas.settings.set({ customHttp: cfg.customHttp }); loadProviders(); }} />
+          <input className="field" placeholder="https://…/v1" value={cfg.customHttp.baseUrl} onChange={(e) => setCfg({ ...cfg, customHttp: { baseUrl: e.target.value } })} onBlur={() => { window.vav.settings.set({ customHttp: cfg.customHttp }); loadProviders(); }} />
         </Row>
         <Row title={<span className="prov-t"><span className="plus-ic"><I.terminal /></span>Eget CLI-kommando</span>} desc='T.ex. aider --message "{prompt}" – utan {prompt} skickas texten via stdin'>
-          <input className="field" placeholder="kommando" value={cfg.customCli} onChange={(e) => setCfg({ ...cfg, customCli: e.target.value })} onBlur={() => { window.kanvas.settings.set({ customCli: cfg.customCli }); loadProviders(); }} />
+          <input className="field" placeholder="kommando" value={cfg.customCli} onChange={(e) => setCfg({ ...cfg, customCli: e.target.value })} onBlur={() => { window.vav.settings.set({ customCli: cfg.customCli }); loadProviders(); }} />
         </Row>
       </Group>
     </>
@@ -177,14 +183,14 @@ function Skills() {
   const skills = s.files.filter((f) => !f.dir && f.path.startsWith('skills/') && f.path.endsWith('.md'));
   const create = async () => {
     const name = `skills/Ny färdighet ${skills.length + 1}.md`;
-    await window.kanvas.vault.write(name, '# Ny färdighet\n\nBeskriv vad agenten ska göra när den här färdigheten används.\n');
+    await window.vav.vault.write(name, '# Ny färdighet\n\nBeskriv vad agenten ska göra när den här färdigheten används.\n');
     await s.refreshFiles(); s.setUi({ settings: null }); s.openTab({ kind: 'note', path: name });
   };
   return (
     <>
       <Group id="Lägg till">
         <Row title="Ny färdighet" desc="En markdown-fil i skills/ i valvet."><button className="sbtn" onClick={create}>Ny</button></Row>
-        <Row title="Mapp" desc="Lägg .md-filer i skills/ så dyker de upp."><button className="sbtn" onClick={async () => { await window.kanvas.vault.write('skills/.keep', ''); window.kanvas.openPath((await window.kanvas.vault.root()) + '/skills'); }}>Öppna mapp</button></Row>
+        <Row title="Mapp" desc="Lägg .md-filer i skills/ så dyker de upp."><button className="sbtn" onClick={async () => { await window.vav.vault.write('skills/.keep', ''); window.vav.openPath((await window.vav.vault.root()) + '/skills'); }}>Öppna mapp</button></Row>
         <Row title="Använd en" desc="Skriv / i en chatt för att bifoga en färdighet."><kbd className="kbd">/</kbd></Row>
       </Group>
       <Group id="Dina färdigheter" title="Dina färdigheter">
@@ -197,9 +203,9 @@ function Skills() {
 
 function Assistant() {
   const s = useStore();
-  const files = [['.kanvas/assistent/OM-MIG.md', 'OM-MIG.md', 'Om dig, och hur assistenten ska jobba med dig'], ['.kanvas/assistent/CANVAS.md', 'CANVAS.md', 'Hur du vill ha din canvas och dina kort']];
+  const files = [['.vav/assistent/OM-MIG.md', 'OM-MIG.md', 'Om dig, och hur assistenten ska jobba med dig'], ['.vav/assistent/CANVAS.md', 'CANVAS.md', 'Hur du vill ha din canvas och dina kort']];
   const edit = async (p, title) => {
-    if ((await window.kanvas.vault.read(p)) == null) await window.kanvas.vault.write(p, `# ${title}\n\n`);
+    if ((await window.vav.vault.read(p)) == null) await window.vav.vault.write(p, `# ${title}\n\n`);
     await s.refreshFiles(); s.setUi({ settings: null }); s.openTab({ kind: 'note', path: p });
   };
   return (
@@ -212,7 +218,7 @@ function Assistant() {
 
 const SHORTCUTS = {
   Canvas: [['Visa allt', 'Knappen i dockan'], ['Ny chatt', 'Dockan / Högerklick på tom canvas'], ['Markera flera', 'Shift+Dra / Ctrl+Klick'], ['Ta bort markerat', 'Delete'], ['Panorera', 'Dra tom canvas / Scroll'], ['Zooma', 'Ctrl+Scroll'], ['Regel på pil', 'Dubbelklicka på pilen']],
-  App: [['Sök', 'Ctrl+K'], ['Inställningar', 'Ctrl+,'], ['Ny canvas', 'Ctrl+T'], ['Stäng flik', 'Ctrl+W'], ['Nästa flik', 'Ctrl+Tab'], ['Föregående flik', 'Ctrl+Shift+Tab'], ['Visa/dölj sidopanelen', 'Ctrl+B']],
+  App: [['Mysigt fokus – bara chattarna', 'Ctrl+Shift+F'], ['Helskärm', 'F11'], ['Delad vy', 'Dra en flik åt höger / Högerklick på flik'], ['Ångra / gör om på canvasen', 'Ctrl+Z / Ctrl+Y'], ['Skicka senare', 'Högerklick på skicka'], ['Sök', 'Ctrl+K'], ['Inställningar', 'Ctrl+,'], ['Ny canvas', 'Ctrl+T'], ['Stäng flik', 'Ctrl+W'], ['Nästa flik', 'Ctrl+Tab'], ['Föregående flik', 'Ctrl+Shift+Tab'], ['Visa/dölj sidopanelen', 'Ctrl+B']],
   'Fasta tangenter': [['Skicka meddelande', 'Enter'], ['Ny rad', 'Shift+Enter'], ['Tagga anteckning eller chatt', '@'], ['Bifoga färdighet', '/'], ['Stäng meny', 'Esc']],
 };
 function Shortcuts() {
@@ -259,6 +265,25 @@ function Appearance() {
         <Row title="Rutnätets styrka"><Slider value={m.gridStrength} min={0} max={2} step={0.1} onChange={(v) => s.setLook({ gridStrength: v })} /></Row>
         <Row title="Fäst vid rutnätet" desc="Kort du flyttar hamnar jämnt."><Toggle on={m.snap} onChange={(v) => s.setLook({ snap: v })} /></Row>
         <Row title="Kortens opacitet" desc="Låt bakgrunden lysa igenom korten."><Slider value={m.cardAlpha} min={0.5} max={1} step={0.05} onChange={(v) => s.setLook({ cardAlpha: v })} /></Row>
+      </Group>
+      <Group id="Bakgrund" title="Bakgrund">
+        <Row title="Bakgrund" desc="Bilden, videon eller den animerade bakgrunden bakom canvasen." />
+        <div className="wall-grid">
+          <button className={`wall-tile${m.wallpaper?.kind === 'none' || !m.wallpaper ? ' on' : ''}`} onClick={() => s.setLook({ wallpaper: { kind: 'none', value: '' } })}><div className="wt-prev plain" /><span>Ingen</span></button>
+          {Object.entries(WALL_PRESETS).map(([id, w]) => (
+            <button key={id} className={`wall-tile${m.wallpaper?.kind === 'preset' && m.wallpaper.value === id ? ' on' : ''}`} onClick={() => s.setLook({ wallpaper: { kind: 'preset', value: id } })}><div className="wt-prev" style={{ background: w.css }} /><span>{w.name}</span></button>
+          ))}
+          {(m.myWalls || []).map((w) => (
+            <button key={w.rel} className={`wall-tile${m.wallpaper?.value === w.rel ? ' on' : ''}`} onClick={() => s.setLook({ wallpaper: { kind: w.video ? 'video' : 'image', value: w.rel } })}>
+              {w.video ? <video className="wt-prev" src={'vavfile://v/' + encodeURI(w.rel)} muted /> : <div className="wt-prev" style={{ backgroundImage: `url("vavfile://v/${encodeURI(w.rel)}")`, backgroundSize: 'cover' }} />}
+              <span>{base(w.rel).replace(/^\d+-/, '')}</span>
+            </button>
+          ))}
+        </div>
+        <Row title="Lägg till egen" desc="En bild eller video (mp4/webm) från datorn.">
+          <button className="sbtn" onClick={async () => { const r = await window.vav.wall.add(); if (r) s.setLook({ myWalls: [...(m.myWalls || []), r], wallpaper: { kind: r.video ? 'video' : 'image', value: r.rel } }); }}>Lägg till…</button>
+        </Row>
+        <Row title="Dämpning" desc="Hur mycket bakgrunden tonas ned bakom korten."><Slider value={m.wallDim ?? 0.35} min={0} max={0.85} step={0.05} onChange={(v) => s.setLook({ wallDim: v })} /></Row>
       </Group>
       <Group id="Rörelse" title="Rörelse">
         <Row title="Animationer" desc="Reducerad stänger av glidningar, toningar och pulserande prickar."><Select value={m.motion} onChange={(v) => s.setLook({ motion: v })} options={[['standard', 'Standard'], ['reduced', 'Reducerad']]} /></Row>
@@ -312,18 +337,18 @@ function Customize() {
 }
 
 const SECTIONS = [
-  ['general', 'Allmänt', I.gear, General, ['Chattar', 'Valv', 'Start och körning', 'Integritet och data']],
+  ['general', 'Allmänt', I.gear, General, ['Chattar', 'Valv', 'Start och körning', 'Remote', 'Integritet och data']],
   ['performance', 'Prestanda', I.spark, Performance, ['Just nu', 'Rapport']],
   ['ai', 'Leverantörer', I.chat, Providers, ['Anslutna', 'Fler', 'Dina egna']],
   ['skills', 'Färdigheter', I.note, Skills, ['Lägg till', 'Dina färdigheter']],
   ['assistant', 'Assistent', I.spark, Assistant, []],
   ['shortcuts', 'Kortkommandon', I.code, Shortcuts, ['Filter', 'Canvas', 'App', 'Fasta tangenter']],
-  ['look', 'Utseende', I.palette, Appearance, ['Tema', 'Gränssnitt', 'Sidopanel', 'Canvas', 'Rörelse']],
+  ['look', 'Utseende', I.palette, Appearance, ['Tema', 'Gränssnitt', 'Sidopanel', 'Canvas', 'Bakgrund', 'Rörelse']],
   ['customize', 'Anpassa', I.canvas, Customize, []],
   ['about', 'Om', I.home, () => (
     <Group id="Om">
-      <Row title={<span className="prov-t"><span className="brand-mark" />Kanvas 0.1.0</span>} desc="En lugn canvas för AI-agenter. Öppen källkod (MIT) av Lillkillen46." />
-      <Row title="Källkod" desc="github.com/Lillkillen46/kanvas"><button className="sbtn" onClick={() => window.kanvas.openExternal('https://github.com/Lillkillen46/kanvas')}>Öppna</button></Row>
+      <Row title={<span className="prov-t"><span className="brand-mark" />Väv 0.2.0</span>} desc="En lugn canvas för AI-agenter. Öppen källkod (MIT) av Lillkillen46." />
+      <Row title="Källkod" desc="github.com/Lillkillen46/vav"><button className="sbtn" onClick={() => window.vav.openExternal('https://github.com/Lillkillen46/vav')}>Öppna</button></Row>
     </Group>
   ), []],
 ];

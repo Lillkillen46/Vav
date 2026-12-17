@@ -21,7 +21,7 @@ function ItemRow({ f }) {
       {menu && (
         <Popover anchor={menu} onClose={() => setMenu(null)} width={200}>
           <MenuItem onClick={async () => { setMenu(null); const n = await prompt2('Nytt namn', base(f.path)); if (n) renameFile(f.path, n); }}>Byt namn</MenuItem>
-          <MenuItem onClick={() => { setMenu(null); window.kanvas.vault.reveal(f.path); }}>Visa i mappen</MenuItem>
+          <MenuItem onClick={() => { setMenu(null); window.vav.vault.reveal(f.path); }}>Visa i mappen</MenuItem>
           <MenuItem danger onClick={() => { setMenu(null); deleteFile(f.path); }}>Ta bort</MenuItem>
         </Popover>
       )}
@@ -58,8 +58,8 @@ function Project({ d }) {
             <div>{info.folder ? 'Byt kopplad mapp' : 'Koppla mapp…'}</div>
             {info.folder && <div className="mi-sub">{info.folder}</div>}
           </MenuItem>
-          {info.folder && <MenuItem icon={<I.folder />} onClick={() => { setMenu(null); window.kanvas.openPath(info.folder); }}>Öppna kopplad mapp</MenuItem>}
-          {info.folder && <MenuItem icon={<I.terminal />} onClick={() => { setMenu(null); window.kanvas.openTerminal(info.folder, ''); }}>Terminal här</MenuItem>}
+          {info.folder && <MenuItem icon={<I.folder />} onClick={() => { setMenu(null); window.vav.openPath(info.folder); }}>Öppna kopplad mapp</MenuItem>}
+          {info.folder && <MenuItem icon={<I.terminal />} onClick={() => { setMenu(null); window.vav.openTerminal(info.folder, ''); }}>Terminal här</MenuItem>}
           <div className="menu-sep" />
           <MenuItem onClick={async () => { setMenu(null); const n = await prompt2('Nytt namn på projektet', d); if (n) s.renameProject(d, n); }}>Byt namn</MenuItem>
           <MenuItem danger onClick={() => { setMenu(null); s.deleteProject(d); }}>Ta bort projektet</MenuItem>
@@ -104,23 +104,17 @@ export default function Sidebar() {
   return (
     <aside className="sidebar">
       <div className="side-top drag-region">
-        <div className="brand"><span className="brand-mark" />Kanvas</div>
-        <button className="icon-btn" title="Dölj sidopanelen (Ctrl+B)" onClick={() => s.setUi({ sideHidden: true })}><I.frame /></button>
+        <div className="brand"><span className="brand-mark" />väv</div>
+        <button className="icon-btn" title="Dölj sidopanelen (Ctrl+B)" onClick={() => s.setUi({ sideHidden: true })}><I.sidebar /></button>
       </div>
       <div className="side-searchrow">
-        <button className="side-search" onClick={() => s.setUi({ palette: true })}>
-          <I.search /><span>Sök</span><kbd>Ctrl K</kbd>
-        </button>
-        <button className="icon-btn" title="Ny canvas" onClick={() => { const a = s.meta.active; const d = a !== 'home' ? projectOf(a) : dirs[0]; if (d) s.newCanvas(d); }}><I.canvas /></button>
-        <button className="icon-btn" title="Nytt projekt" onClick={async () => { const n = await prompt2('Namn på projektet', 'Nytt projekt'); if (n) s.createProject(n); }}><I.folder /></button>
-        <button className="icon-btn" title="Fäll ihop alla" onClick={() => s.setMeta({ projects: Object.fromEntries(dirs.map((d) => [d, { ...(s.meta.projects[d] || {}), collapsed: true }])) })}><I.x /></button>
+        <button className="side-search" onClick={() => s.setUi({ palette: true })}><I.search size={13} /><span>Sök</span></button>
+        <button className="icon-btn" title="Ny canvas" onClick={() => { const a = s.meta.active; const d = a !== 'home' && !a.startsWith('web:') ? projectOf(a) : dirs[0]; if (d) s.newCanvas(d); }}><I.newfile /></button>
+        <button className="icon-btn" title="Nytt projekt" onClick={async () => { const n = await prompt2('Namn på projektet', 'Nytt projekt'); if (n) s.createProject(n); }}><I.newfolder /></button>
+        <button className="icon-btn" title="Fäll ihop alla" onClick={() => s.setMeta({ projects: Object.fromEntries(dirs.map((d) => [d, { ...(s.meta.projects[d] || {}), collapsed: true }])) })}><I.collapse /></button>
       </div>
       <div className={`tree-item home${s.meta.active === 'home' ? ' active' : ''}`} onClick={() => s.openTab({ kind: 'home', path: 'home' })}>
-        <I.home /><span className="ti-name">Översikt</span>
-      </div>
-      <div className="side-label row">
-        <span>Projekt</span>
-        <button className="icon-btn small" title="Nytt projekt" onClick={async () => { const n = await prompt2('Namn på projektet', 'Nytt projekt'); if (n) s.createProject(n); }}><I.plus size={13} /></button>
+        <I.home /><span className="ti-name">Hem</span>
       </div>
       <div className="tree nowheel">
         {dirs.map((d) => <Project key={d} d={d} />)}
@@ -128,9 +122,9 @@ export default function Sidebar() {
       </div>
       {s.plugin('continue') && <ContinueList />}
       <div className="side-account">
-        <span className="avatar">{(s.root.split(/[\\/]/).pop() || 'K')[0].toUpperCase()}</span>
+        <span className="avatar">{(s.root.split(/[\\/]/).pop() || 'V')[0].toUpperCase()}<i /></span>
         <span className="acc-name" title={s.root}>{s.root.split(/[\\/]/).pop()}</span>
-        <button className="icon-btn" title="Utseende" onClick={() => s.setUi({ settings: 'look' })}><I.palette /></button>
+        <button className="icon-btn" title="Kortkommandon och hjälp" onClick={() => s.setUi({ settings: 'shortcuts' })}><I.help /></button>
         <button className="icon-btn" title="Inställningar (Ctrl+,)" onClick={() => s.setUi({ settings: 'general' })}><I.gear /></button>
       </div>
     </aside>

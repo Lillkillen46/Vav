@@ -1,4 +1,4 @@
-import { memo, useEffect, useMemo, useRef, useState } from 'react';
+import { memo, useEffect, useMemo, useRef, useState, createContext, useContext } from 'react';
 import { Handle, Position, NodeResizer } from '@xyflow/react';
 import ReactMarkdown from 'react-markdown';
 import remarkGfm from 'remark-gfm';
@@ -6,8 +6,12 @@ import { useStore } from '../store.js';
 import ChatPanel from './ChatPanel.jsx';
 import { I, HUES } from './Icons.jsx';
 import { Modal, Popover, MenuItem } from './ui.jsx';
-import { base } from '../formats.js';
+import { base, projectOf, ext } from '../formats.js';
+import Terminal from './Terminal.jsx';
 import { TOKEN_KEYS } from '../skins.js';
+
+export const CanvasCtx = createContext(null);
+const useCanvasPath = () => { const c = useContext(CanvasCtx); const a = useStore((s) => s.meta.active); return c || a; };
 
 const Ports = () => (
   <>
@@ -36,6 +40,40 @@ export const ChatNode = memo(({ data, selected }) => {
   );
 });
 
+// ---------------- Markdown med [[länkar]], uppgifter och #taggar ----------------
+export function NoteMarkdown({ text, path, onChange }) {
+  const s = useStore.getState();
+  const src = useMemo(() => (text || '')
+    .replace(/\[\[([^\]|]+)(?:\|([^\]]+))?\]\]/g, (_m, name, label) => `[${label || name}](#note:${encodeURIComponent(name.trim())})`)
+    .replace(/(^|[\s(])#([\wåäöÅÄÖ][\wåäöÅÄÖ/-]*)/g, (_m, pre, tag) => `${pre}[#${tag}](#tag:${encodeURIComponent(tag)})`), [text]);
+  let box = -1;
+  const toggle = (i) => {
+    let n = -1;
+    onChange?.(text.replace(/^(\s*[-*+]\s+\[)( |x|X)(\])/gm, (m, a, v, b) => { n++; return n === i ? a + (v === ' ' ? 'x' : ' ') + b : m; }));
+  };
+  const openNote = (name) => {
+    const d = projectOf(path || '');
+    const f = s.files.find((x) => !x.dir && ext(x.path) === '.md' && base(x.path).toLowerCase() === name.toLowerCase() && projectOf(x.path) === d)
+      || s.files.find((x) => !x.dir && ext(x.path) === '.md' && base(x.path).toLowerCase() === name.toLowerCase());
+    if (f) s.openTab({ kind: 'note', path: f.path });
+    else s.addNoteNamed?.(d, name);
+  };
+  return (
+    <ReactMarkdown remarkPlugins={[remarkGfm]} components={{
+      a: ({ href = '', children }) => {
+        if (href.startsWith('#note:')) return <a className="wikilink" onClick={(e) => { e.preventDefault(); openNote(decodeURIComponent(href.slice(6))); }}>{children}</a>;
+        if (href.startsWith('#tag:')) return <a className="tag" onClick={(e) => { e.preventDefault(); s.setUi({ palette: true, paletteQuery: '#' + decodeURIComponent(href.slice(5)) }); }}>{children}</a>;
+        return <a href={href} onClick={(e) => { e.preventDefault(); window.vav.openExternal(href); }}>{children}</a>;
+      },
+      input: ({ type, checked }) => {
+        if (type !== 'checkbox') return null;
+        box++; const i = box;
+        return <input type="checkbox" className="task-box" checked={!!checked} onChange={() => toggle(i)} />;
+      },
+    }}>{src}</ReactMarkdown>
+  );
+}
+
 // ---------------- Anteckning (.md) ----------------
 export const NoteNode = memo(({ data, selected }) => {
   const text = useStore((s) => s.notes[data.file]);
@@ -54,7 +92,7 @@ export const NoteNode = memo(({ data, selected }) => {
       </div>
       {edit || !text
         ? <textarea className="note-edit nodrag nowheel" autoFocus={edit} value={text ?? ''} placeholder="Skriv i Markdown…" onChange={(e) => setNote(data.file, e.target.value)} onBlur={() => text && setEdit(false)} />
-        : <div className="note-view md nodrag nowheel" onDoubleClick={() => setEdit(true)}><ReactMarkdown remarkPlugins={[remarkGfm]}>{text}</ReactMarkdown></div>}
+        : <div className="note-view md nodrag nowheel" onDoubleClick={() => setEdit(true)}><NoteMarkdown text={text} path={data.file} onChange={(t) => setNote(data.file, t)} /></div>}
     </div>
   );
 });
@@ -65,7 +103,7 @@ function tokenCss() {
   const vars = TOKEN_KEYS.map((k) => '--k-' + k.replace(/[A-Z]/g, (c) => '-' + c.toLowerCase())).map((n) => `${n}:${cs.getPropertyValue(n)};`).join('');
   return `<style>:root{${vars}color-scheme:${document.documentElement.dataset.mode === 'light' ? 'light' : 'dark'}}html,body{margin:0;background:transparent;color:var(--k-text);font:13px/1.45 Inter,system-ui,sans-serif}</style>`;
 }
-const BRIDGE = `<script>(function(){var n=0;window.kanvas={load:function(){var id=++n;return new Promise(function(r){function h(e){if(e.data&&e.data.kanvasLoad===id){removeEventListener('message',h);r(e.data.data)}}addEventListener('message',h);parent.postMessage({kanvas:'load',id:id},'*')})},save:function(d){parent.postMessage({kanvas:'save',data:d},'*')}}})();</script>`;
+const BRIDGE = `<script>(function(){var n=0;window.vav={load:function(){var id=++n;return new Promise(function(r){function h(e){if(e.data&&e.data.vavLoad===id){removeEventListener('message',h);r(e.data.data)}}addEventListener('message',h);parent.postMessage({vav:'load',id:id},'*')})},save:function(d){parent.postMessage({vav:'save',data:d},'*')}}})();</script>`;
 
 export function CardFrame({ file, reloadKey }) {
   const html = useStore((s) => s.cards[file]);
@@ -74,13 +112,13 @@ export function CardFrame({ file, reloadKey }) {
   const dataPath = file.replace(/\.html$/, '.data.json');
   useEffect(() => {
     const onMsg = async (e) => {
-      if (!ref.current || e.source !== ref.current.contentWindow || !e.data?.kanvas) return;
-      if (e.data.kanvas === 'load') {
+      if (!ref.current || e.source !== ref.current.contentWindow || !e.data?.vav) return;
+      if (e.data.vav === 'load') {
         let data = null;
-        try { data = JSON.parse((await window.kanvas.vault.read(dataPath)) || 'null'); } catch { /* tomt */ }
-        ref.current.contentWindow.postMessage({ kanvasLoad: e.data.id, data }, '*');
+        try { data = JSON.parse((await window.vav.vault.read(dataPath)) || 'null'); } catch { /* tomt */ }
+        ref.current.contentWindow.postMessage({ vavLoad: e.data.id, data }, '*');
       }
-      if (e.data.kanvas === 'save') window.kanvas.vault.write(dataPath, JSON.stringify(e.data.data ?? null, null, 2));
+      if (e.data.vav === 'save') window.vav.vault.write(dataPath, JSON.stringify(e.data.data ?? null, null, 2));
     };
     window.addEventListener('message', onMsg);
     return () => window.removeEventListener('message', onMsg);
@@ -125,11 +163,42 @@ export const CardNode = memo(({ data, selected }) => {
   );
 });
 
-// ---------------- Webbsida ----------------
+// ---------------- Webbsida (med "markera och fråga") ----------------
+const PICKER = `new Promise((res) => {
+  const o = document.createElement('div');
+  o.style.cssText = 'position:fixed;pointer-events:none;border:2px solid #4c5ef7;background:rgba(76,94,247,.14);z-index:2147483647;border-radius:4px;transition:all .04s';
+  const tag = document.createElement('div');
+  tag.style.cssText = 'position:fixed;z-index:2147483647;background:#4c5ef7;color:#fff;font:11px/1.6 system-ui;padding:0 6px;border-radius:4px;pointer-events:none';
+  document.body.append(o, tag);
+  let cur = null;
+  const sel = (el) => { if (el.id) return '#' + el.id; const parts = []; while (el && el.nodeType === 1 && parts.length < 5) { let p = el.tagName.toLowerCase(); if (el.classList.length) p += '.' + [...el.classList].slice(0, 2).join('.'); const sib = el.parentElement ? [...el.parentElement.children].filter((c) => c.tagName === el.tagName) : []; if (sib.length > 1) p += ':nth-of-type(' + (sib.indexOf(el) + 1) + ')'; parts.unshift(p); el = el.parentElement; if (el && el.id) { parts.unshift('#' + el.id); break; } } return parts.join(' > '); };
+  const mv = (e) => { cur = e.target; const r = cur.getBoundingClientRect(); Object.assign(o.style, { left: r.left + 'px', top: r.top + 'px', width: r.width + 'px', height: r.height + 'px' }); tag.textContent = cur.tagName.toLowerCase() + ' · ' + Math.round(r.width) + '×' + Math.round(r.height); Object.assign(tag.style, { left: r.left + 'px', top: Math.max(0, r.top - 18) + 'px' }); };
+  const done = (v) => { removeEventListener('mousemove', mv, true); removeEventListener('click', cl, true); removeEventListener('keydown', key, true); o.remove(); tag.remove(); res(v); };
+  const cl = (e) => { e.preventDefault(); e.stopPropagation(); if (!cur) return; const r = cur.getBoundingClientRect(); done({ selector: sel(cur), text: (cur.innerText || '').trim().slice(0, 200), tag: cur.tagName.toLowerCase(), rect: { x: Math.max(0, Math.round(r.left)), y: Math.max(0, Math.round(r.top)), width: Math.max(1, Math.round(Math.min(r.width, innerWidth))), height: Math.max(1, Math.round(Math.min(r.height, innerHeight))) } }); };
+  const key = (e) => { if (e.key === 'Escape') done(null); };
+  addEventListener('mousemove', mv, true); addEventListener('click', cl, true); addEventListener('keydown', key, true);
+})`;
+
+function targetChatFor(canvasPath, nodeId) {
+  const s = useStore.getState();
+  const c = s.canvases[canvasPath];
+  if (!c) return null;
+  const linked = c.edges.filter((e) => e.source === nodeId || e.target === nodeId).map((e) => (e.source === nodeId ? e.target : e.source));
+  const chats = c.nodes.filter((n) => n.type === 'chat');
+  const byLink = chats.find((n) => linked.includes(n.id));
+  if (byLink) return byLink.data.file;
+  const sel = chats.find((n) => n.selected);
+  if (sel) return sel.data.file;
+  return chats.map((n) => n.data.file).sort((a, b) => (s.chats[b]?.finishedAt || s.chats[b]?.created || 0) - (s.chats[a]?.finishedAt || s.chats[a]?.created || 0))[0] || null;
+}
+
 export const WebNode = memo(({ id, data, selected }) => {
-  const active = useStore((s) => s.meta.active);
+  const active = useCanvasPath();
   const update = useStore((s) => s.updateNodeData);
   const [url, setUrl] = useState(data.url);
+  const [picked, setPicked] = useState(null);
+  const [picking, setPicking] = useState(false);
+  const [ask, setAsk] = useState('');
   const wv = useRef(null);
   useEffect(() => {
     const el = wv.current;
@@ -145,6 +214,30 @@ export const WebNode = memo(({ id, data, selected }) => {
     update(active, id, { url: v });
     setUrl(v);
   };
+  const startPick = async () => {
+    if (picking) return;
+    setPicking(true); setPicked(null);
+    try {
+      const r = await wv.current.executeJavaScript(PICKER, true);
+      if (r) {
+        let shot = '';
+        try {
+          const img = await wv.current.capturePage(r.rect);
+          shot = await window.vav.vault.writeDataUrl(`.vav/attachments/element-${Date.now()}.png`, img.toDataURL());
+        } catch { /* ingen bild */ }
+        setPicked({ ...r, shot });
+      }
+    } catch (e) { useStore.getState().toast('Kunde inte markera: ' + e.message); }
+    setPicking(false);
+  };
+  const target = picked ? targetChatFor(active, id) : null;
+  const tchat = useStore((s) => (target ? s.chats[target] : null));
+  const send = () => {
+    if (!ask.trim() || !target) return;
+    const msg = `${ask.trim()}\n\nElement: \`${picked.selector}\` (<${picked.tag}>${picked.text ? ` "${picked.text.slice(0, 120)}"` : ''}) på ${url}${picked.shot ? `\nSkärmbild av elementet: ${picked.shot}` : ''}`;
+    useStore.getState().sendToChat(target, msg);
+    setPicked(null); setAsk('');
+  };
   return (
     <div className={`kcard web-card${selected ? ' sel' : ''}`}>
       <Resizer selected={selected} min={[320, 240]} />
@@ -153,28 +246,63 @@ export const WebNode = memo(({ id, data, selected }) => {
         <button className="icon-btn nodrag" onClick={() => wv.current?.goBack()}><I.back /></button>
         <button className="icon-btn nodrag" onClick={() => wv.current?.reload()}><I.reload /></button>
         <input className="url nodrag" value={url} onChange={(e) => setUrl(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && go(url)} />
-        <button className="icon-btn nodrag" title="Öppna i webbläsare" onClick={() => window.kanvas.openExternal(url)}><I.expand /></button>
+        <button className={`icon-btn nodrag${picking ? ' on' : ''}`} title="Markera och fråga: klicka på det som ska ändras" onClick={startPick}><I.pick /></button>
+        <button className="icon-btn nodrag" title="Öppna som flik" onClick={() => useStore.getState().openTab({ kind: 'web', path: 'web:' + url, url })}><I.window /></button>
       </div>
-      <webview ref={wv} src={data.url} class="webview nodrag nowheel" partition="persist:kanvas-web" />
+      <div className="web-body">
+        <webview ref={wv} src={data.url} class="webview nodrag nowheel" partition="persist:vav-web" />
+        {picked && (
+          <div className="pick-ask nodrag">
+            <div className="pick-target">{'<' + picked.tag + '>'} {picked.text ? '"' + picked.text.slice(0, 40) + '"' : picked.selector}</div>
+            <div className="pick-row">
+              <input autoFocus placeholder="Vad ska ändras här?" value={ask} onChange={(e) => setAsk(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter') send(); if (e.key === 'Escape') setPicked(null); }} />
+              <button className="round-btn" disabled={!ask.trim() || !target} onClick={send}><I.send /></button>
+            </div>
+            <div className="pick-to">{target ? `→ ${tchat?.title || base(target)}` : 'Lägg en chatt på canvasen eller dra en pil hit'}</div>
+          </div>
+        )}
+      </div>
+    </div>
+  );
+});
+
+// ---------------- Terminal ----------------
+export const TerminalNode = memo(({ id, data, selected }) => {
+  const active = useCanvasPath();
+  const folder = useStore((s) => s.projectFolder(projectOf(active)));
+  const [k, setK] = useState(0);
+  return (
+    <div className={`kcard term-card${selected ? ' sel' : ''}`}>
+      <Resizer selected={selected} min={[320, 200]} />
+      <Ports />
+      <div className="kcard-head"><I.terminal /><span className="kcard-title">Terminal</span><span className="faint">{folder ? folder.split(/[\\/]/).pop() : '~'}</span><div className="grow" />
+        <button className="icon-btn nodrag" title="Starta om" onClick={() => { window.vav.term.kill(`${active}:${id}:${k}`); setK(k + 1); }}><I.reload /></button></div>
+      <Terminal id={`${active}:${id}:${k}`} cwd={folder} command={data.command} />
     </div>
   );
 });
 
 // ---------------- Ram (för flöden) ----------------
-export const FrameNode = memo(({ id, data, selected }) => {
-  const active = useStore((s) => s.meta.active);
+export const FrameNode = memo(({ id, data, selected, positionAbsoluteX: fx, positionAbsoluteY: fy, width: fw, height: fh }) => {
+  const active = useCanvasPath();
   const update = useStore((s) => s.updateNodeData);
+  const count = useStore((s) => (s.canvases[active]?.nodes || []).filter((n) => n.type === 'chat' && n.position.x >= fx && n.position.y >= fy && n.position.x < fx + (fw || 0) && n.position.y < fy + (fh || 0)).length);
+  const working = useStore((s) => (s.canvases[active]?.nodes || []).filter((n) => n.type === 'chat' && s.chats[n.data.file]?.status === 'working' && n.position.x >= fx && n.position.y >= fy && n.position.x < fx + (fw || 0) && n.position.y < fy + (fh || 0)).length);
   return (
     <div className={`frame${selected ? ' sel' : ''}`}>
       <Resizer selected={selected} min={[300, 200]} />
-      <input className="frame-label nodrag" value={data.label} onChange={(e) => update(active, id, { label: e.target.value })} />
+      <div className="frame-head">
+        <span className={`frame-dot${working ? ' on' : ''}`} />
+        <input className="frame-label nodrag" value={data.label} size={Math.max(4, (data.label || '').length)} onChange={(e) => update(active, id, { label: e.target.value })} />
+        <span className="frame-count">{count} {count === 1 ? 'agent' : 'agenter'}</span>
+      </div>
     </div>
   );
 });
 
 // ---------------- Fri text ----------------
 export const TextNode = memo(({ id, data, selected }) => {
-  const active = useStore((s) => s.meta.active);
+  const active = useCanvasPath();
   const update = useStore((s) => s.updateNodeData);
   return (
     <div className={`text-node${selected ? ' sel' : ''}`}>
@@ -187,7 +315,7 @@ export const TextNode = memo(({ id, data, selected }) => {
 
 // ---------------- Start (börjar ett flöde) ----------------
 export const StartNode = memo(({ id, data, selected }) => {
-  const active = useStore((s) => s.meta.active);
+  const active = useCanvasPath();
   const update = useStore((s) => s.updateNodeData);
   const runStart = useStore((s) => s.runStart);
   return (
@@ -203,7 +331,7 @@ export const StartNode = memo(({ id, data, selected }) => {
 
 // ---------------- Välj (du väljer ett av svaren, sen går flödet vidare) ----------------
 export const ChoiceNode = memo(({ id, data, selected }) => {
-  const active = useStore((s) => s.meta.active);
+  const active = useCanvasPath();
   const update = useStore((s) => s.updateNodeData);
   const pick = useStore((s) => s.pickChoice);
   const waiting = data.options?.length > 0 && data.picked == null;
@@ -227,4 +355,4 @@ export const ChoiceNode = memo(({ id, data, selected }) => {
   );
 });
 
-export const nodeTypes = { start: StartNode, choice: ChoiceNode, chat: ChatNode, note: NoteNode, card: CardNode, web: WebNode, frame: FrameNode, text: TextNode };
+export const nodeTypes = { terminal: TerminalNode, start: StartNode, choice: ChoiceNode, chat: ChatNode, note: NoteNode, card: CardNode, web: WebNode, frame: FrameNode, text: TextNode };

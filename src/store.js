@@ -7,9 +7,11 @@ import {
 import { BUILTIN_SKINS, applySkin, validateSkin } from './skins.js';
 import { ASSISTANT_SYSTEM } from './assistant.js';
 
-const api = window.kanvas;
-const META = '.kanvas/state.json';
-const RESERVED = new Set(['.kanvas', 'skins', 'skills']);
+const api = window.vav;
+const winTab = (() => { try { const m = location.hash.match(/tab=([^&]+)/); return m ? JSON.parse(decodeURIComponent(m[1])) : null; } catch { return null; } })();
+export const IS_SECONDARY = !!winTab;
+const META = '.vav/state.json';
+const RESERVED = new Set(['.vav', 'skins', 'skills']);
 
 // ---------- debouncad skrivning per fil ----------
 const timers = new Map();
@@ -32,6 +34,9 @@ const defaultMeta = () => ({
   uiScale: 1, chatScale: 1, density: 'comfortable',
   grid: 'dots', gridStrength: 1, snap: true, motion: 'standard',
   sidebarIcons: true, guideLines: true,
+  split: null,             // flik som visas till höger (delad vy)
+  wallpaper: { kind: 'none', value: '' },
+  wallDim: 0.35,
   plugins: { minimap: true, web: true, cards: true, flows: true, continue: true, mentions: true, notes: true, terminal: true },
 });
 
@@ -53,7 +58,8 @@ export const useStore = create((set, get) => ({
   runs: {},                 // runId -> chatPath
   providers: [],
   customSkins: {},
-  ui: { palette: false, settings: null, toast: null, focusOn: null },
+  ui: { palette: false, settings: null, toast: null, focusOn: null, cosy: false },
+  history: {}, // canvasPath -> { past: [], future: [] }
 
   // ================= Start =================
   async init() {
@@ -61,9 +67,10 @@ export const useStore = create((set, get) => ({
     let metaText = await api.vault.read(META);
     let meta = defaultMeta();
     try { if (metaText) meta = { ...meta, ...JSON.parse(metaText) }; } catch { /* ny */ }
+    if (winTab) meta = { ...meta, tabs: [winTab], active: winTab.path };
     set({ root, meta });
     await get().refreshFiles();
-    if (!get().projectDirs().length) await get().createProject('Mitt första projekt', { welcome: true });
+    if (!IS_SECONDARY && !get().projectDirs().length) await get().createProject('Mitt första projekt', { welcome: true });
 
     // Läs in alla chattar (för Översikt och "Fortsätt där du slutade")
     const chats = {};
@@ -83,6 +90,9 @@ export const useStore = create((set, get) => ({
     set({ chats, focus, customSkins, canvases });
     get().applyCurrentSkin();
     api.agent.onEvent((ev) => get().onAgentEvent(ev));
+    api.onVaultChanged((rel) => get().onExternalChange(rel));
+    if (!IS_SECONDARY) api.remote.onSend(({ path, text }) => { if (get().chats[path]) get().sendToChat(path, text); });
+    setInterval(() => get().tickScheduled(), 10000);
     await get().loadProviders();
     // Öppna de flikar som var öppna
     for (const t of get().meta.tabs) await get().ensureLoaded(t);
@@ -98,7 +108,7 @@ export const useStore = create((set, get) => ({
     const order = meta.order.filter((d) => dirs.includes(d));
     return [...order, ...dirs.filter((d) => !order.includes(d)).sort()];
   },
-  saveMeta() { writeSoon(META, () => JSON.stringify(get().meta, null, 2), 300); },
+  saveMeta() { if (!IS_SECONDARY) writeSoon(META, () => JSON.stringify(get().meta, null, 2), 300); },
   setMeta(patch) { set({ meta: { ...get().meta, ...patch } }); get().saveMeta(); },
   toast(text) { set({ ui: { ...get().ui, toast: { text, id: Date.now() } } }); },
   setUi(patch) { set({ ui: { ...get().ui, ...patch } }); },
@@ -149,7 +159,7 @@ export const useStore = create((set, get) => ({
     if (welcome) {
       const chatPath = `${d}/chats/Assistent.chat`;
       const chat = newChat({ title: 'Assistent', assistant: true, provider: 'pollinations', model: 'openai',
-        messages: [{ role: 'assistant', text: 'Hej! Jag är din assistent i Kanvas. Be mig ändra utseendet ("gör allt grått med Apple-känsla"), bygga ett kort ("en att-göra-lista") eller skriva en anteckning.\n\nVälj vilken AI jag ska använda uppe till höger – Pollinations fungerar direkt utan inloggning.', at: Date.now() }] });
+        messages: [{ role: 'assistant', text: 'Hej! Jag är din assistent i Väv. Be mig ändra utseendet ("gör allt grått med Apple-känsla"), bygga ett kort ("en att-göra-lista") eller skriva en anteckning.\n\nVälj vilken AI jag ska använda uppe till höger – Pollinations fungerar direkt utan inloggning.', at: Date.now() }] });
       await api.vault.write(chatPath, chatToFile(chat));
       set({ chats: { ...get().chats, [chatPath]: chat } });
       const notePath = `${d}/notes/Välkommen.md`;
@@ -238,7 +248,7 @@ export const useStore = create((set, get) => ({
     const idx = meta.tabs.findIndex((t) => t.path === path);
     const tabs = meta.tabs.filter((t) => t.path !== path);
     const active = meta.active === path ? (tabs[Math.max(0, idx - 1)]?.path || 'home') : meta.active;
-    get().setMeta({ tabs, active });
+    get().setMeta({ tabs, active, split: meta.split?.path === path ? null : meta.split });
   },
   moveTab(from, to) {
     const tabs = [...get().meta.tabs];
@@ -246,6 +256,44 @@ export const useStore = create((set, get) => ({
     tabs.splice(to, 0, t);
     if (tabs[0].kind !== 'home') { const h = tabs.findIndex((x) => x.kind === 'home'); tabs.unshift(...tabs.splice(h, 1)); }
     get().setMeta({ tabs });
+  },
+
+  // ================= Delad vy =================
+  async openRight(t) {
+    await get().ensureLoaded(t);
+    const meta = get().meta;
+    const tabs = meta.tabs.some((x) => x.path === t.path) ? meta.tabs : [...meta.tabs, t];
+    get().setMeta({ tabs, split: t, active: meta.active === t.path ? (tabs.find((x) => x.path !== t.path)?.path || 'home') : meta.active });
+  },
+  closeSplit() { get().setMeta({ split: null }); },
+  openWindow(t) { api.win.open({ ...t, title: base(t.path) }); },
+
+  // ================= Ångra/gör om på canvasen =================
+  pushHistory(p) {
+    const c = get().canvases[p];
+    if (!c) return;
+    const h = get().history[p] || { past: [], future: [], t: 0 };
+    if (Date.now() - h.t < 400) return;
+    const snap = { nodes: c.nodes.map((n) => ({ ...n, selected: false })), edges: c.edges };
+    set({ history: { ...get().history, [p]: { past: [...h.past.slice(-60), snap], future: [], t: Date.now() } } });
+  },
+  undoCanvas(p) {
+    const h = get().history[p];
+    if (!h?.past.length) return;
+    const c = get().canvases[p];
+    const prev = h.past[h.past.length - 1];
+    set({ history: { ...get().history, [p]: { past: h.past.slice(0, -1), future: [{ nodes: c.nodes, edges: c.edges }, ...h.future], t: 0 } } });
+    set({ canvases: { ...get().canvases, [p]: { ...c, ...prev } } });
+    get().saveCanvas(p);
+  },
+  redoCanvas(p) {
+    const h = get().history[p];
+    if (!h?.future.length) return;
+    const c = get().canvases[p];
+    const next = h.future[0];
+    set({ history: { ...get().history, [p]: { past: [...h.past, { nodes: c.nodes, edges: c.edges }], future: h.future.slice(1), t: 0 } } });
+    set({ canvases: { ...get().canvases, [p]: { ...c, ...next } } });
+    get().saveCanvas(p);
   },
 
   // ================= Canvas =================
@@ -258,11 +306,12 @@ export const useStore = create((set, get) => ({
     return p;
   },
   saveCanvas(p) { writeSoon(p, () => (get().canvases[p] ? canvasToFile(get().canvases[p]) : null)); },
-  setCanvas(p, c) { set({ canvases: { ...get().canvases, [p]: c } }); get().saveCanvas(p); },
+  setCanvas(p, c) { get().pushHistory(p); set({ canvases: { ...get().canvases, [p]: c } }); get().saveCanvas(p); },
   onNodesChange(p, changes) {
     const c = get().canvases[p];
     if (!c) return;
     const removed = changes.filter((x) => x.type === 'remove').map((x) => x.id);
+    if (removed.length || changes.some((x) => (x.type === 'position' && x.dragging) || (x.type === 'dimensions' && x.resizing))) get().pushHistory(p);
     const nodes = applyNodeChanges(changes, c.nodes);
     const edges = removed.length ? c.edges.filter((e) => !removed.includes(e.source) && !removed.includes(e.target)) : c.edges;
     set({ canvases: { ...get().canvases, [p]: { ...c, nodes, edges } } });
@@ -324,6 +373,8 @@ export const useStore = create((set, get) => ({
       node = { id, type: 'frame', position, width: 900, height: 600, zIndex: -1, data: { label: 'Flöde' } };
     } else if (type === 'text') {
       node = { id, type: 'text', position, width: 260, height: 120, data: { text: '' } };
+    } else if (type === 'terminal') {
+      node = { id, type: 'terminal', position, width: 620, height: 380, data: { command: extra.command || '' } };
     } else if (type === 'start') {
       node = { id, type: 'start', position, width: 260, height: 170, data: { prompt: '' } };
     } else if (type === 'choice') {
@@ -381,7 +432,85 @@ export const useStore = create((set, get) => ({
     const canvases = { ...get().canvases }; delete canvases[p];
     set({ focus, canvases });
     await get().refreshFiles();
-    get().toast('Flyttad till papperskorgen (.kanvas/trash)');
+    get().toast('Flyttad till papperskorgen (.vav/trash)');
+  },
+
+  // ================= Ändringar utifrån (andra fönster, agenter, Utforskaren) =================
+  async onExternalChange(rel) {
+    clearTimeout(get()._refreshT);
+    set({ _refreshT: setTimeout(() => get().refreshFiles(), 400) });
+    const e = ext(rel);
+    const text = await api.vault.read(rel);
+    if (text == null) return;
+    if (e === '.chat') {
+      const local = get().chats[rel];
+      if (local && Object.values(get().runs).includes(rel)) return;
+      const c = chatFromFile(text);
+      if (c) set({ chats: { ...get().chats, [rel]: { ...c, status: c.status === 'idle' && local?.status === 'working' ? 'idle' : JSON.parse(text).status } } });
+    } else if (e === '.canvas' && !rel.startsWith('.')) {
+      set({ canvases: { ...get().canvases, [rel]: { ...canvasFromFile(text), viewport: get().canvases[rel]?.viewport } } });
+    } else if (e === '.md' && get().notes[rel] != null && get().notes[rel] !== text) {
+      set({ notes: { ...get().notes, [rel]: text } });
+    } else if (e === '.html' && get().cards[rel] != null && get().cards[rel] !== text) {
+      set({ cards: { ...get().cards, [rel]: text } });
+    } else if (e === '.focus') {
+      set({ focus: { ...get().focus, [rel]: focusFromFile(text) } });
+    }
+  },
+
+  // ================= Skicka senare =================
+  scheduleSend(p, text, minutes) {
+    const chat = get().chats[p];
+    const item = { id: uid(), text, at: Date.now() + minutes * 60000 };
+    get().setChat(p, { scheduled: [...(chat.scheduled || []), item] });
+    get().toast(`Skickas om ${minutes} min`);
+  },
+  unschedule(p, id) { get().setChat(p, { scheduled: (get().chats[p].scheduled || []).filter((x) => x.id !== id) }); },
+  tickScheduled() {
+    if (IS_SECONDARY) return;
+    for (const [p, c] of Object.entries(get().chats)) {
+      const due = (c.scheduled || []).find((x) => x.at <= Date.now());
+      if (due && c.status !== 'working') { get().unschedule(p, due.id); get().sendToChat(p, due.text); }
+    }
+  },
+
+  // ================= Mappar, ångra tur, egen kopia =================
+  chatCwd(p) {
+    const c = get().chats[p];
+    return c?.copy?.path || c?.cwd || get().projectFolder(projectOf(p));
+  },
+  async undoTurn(p, index) {
+    const chat = get().chats[p];
+    const m = chat.messages[index];
+    if (!m?.snap) return;
+    const r = await api.git.undo(m.cwd, m.snap);
+    if (!r.ok) { get().toast('Kunde inte ångra: ' + r.error); return; }
+    const messages = chat.messages.map((x, i) => (i === index ? { ...x, undone: true, changed: [] } : x));
+    get().setChat(p, { messages });
+    get().toast(`${r.files.length} filer tillbaka som de var`);
+  },
+  async makeOwnCopy(p) {
+    const chat = get().chats[p];
+    const folder = chat.cwd || get().projectFolder(projectOf(p));
+    if (!folder) { get().toast('Koppla en mapp till projektet först'); return; }
+    const r = await api.git.ownCopy(folder, chat.title);
+    if (!r.ok) { get().toast(r.error); return; }
+    get().setChat(p, { copy: { path: r.path, branch: r.branch, base: r.base, origin: r.origin }, sessionId: null,
+      messages: [...chat.messages, { role: 'assistant', text: `Jobbar nu i en egen kopia av **${folder.split(/[\\/]/).pop()}** på grenen \`${r.branch}\`. Din mapp förblir orörd tills du väljer *Ta in ändringarna*.`, at: Date.now(), system: true }] });
+  },
+  async bringInCopy(p) {
+    const chat = get().chats[p];
+    const r = await api.git.bringIn(chat.copy, chat.title);
+    if (!r.ok) { get().toast('Kunde inte ta in: ' + r.error); return; }
+    await api.git.dropCopy(chat.copy);
+    get().setChat(p, { copy: null, sessionId: null, messages: [...chat.messages, { role: 'assistant', text: `Ändringarna från \`${chat.copy.branch}\` är nu inne i din mapp.`, at: Date.now(), system: true }] });
+    get().toast('Ändringarna är intagna');
+  },
+  async dropCopy(p) {
+    const chat = get().chats[p];
+    await api.git.dropCopy(chat.copy);
+    get().setChat(p, { copy: null, sessionId: null });
+    get().toast('Kopian är borttagen');
   },
 
   // ================= Chattar & agenter =================
@@ -397,16 +526,26 @@ export const useStore = create((set, get) => ({
     const runId = uid();
     const history = chat.messages.filter((m) => !m.error && m.text).map((m) => ({ role: m.role, text: m.text }));
     const expanded = await get().expandMentions(p, prompt);
+    const cwd = get().chatCwd(p);
+    const prov = get().providers.find((x) => x.id === chat.provider);
     const messages = [...chat.messages, { role: 'user', text: prompt, at: Date.now() }, { role: 'assistant', text: '', tools: [], at: Date.now(), streaming: true }];
     get().setChat(p, { messages, status: 'working', startedAt: Date.now(), finishedAt: null, depth });
     set({ runs: { ...get().runs, [runId]: p } });
+    if (cwd && prov?.fileAccess) {
+      const snap = await api.git.snapshot(cwd);
+      if (snap) {
+        const cur = get().chats[p];
+        const ms = [...cur.messages]; ms[ms.length - 1] = { ...ms[ms.length - 1], snap, cwd };
+        set({ chats: { ...get().chats, [p]: { ...cur, messages: ms } } });
+      }
+    }
     let extraAssist = '';
-    if (chat.assistant) for (const f of ['.kanvas/assistent/OM-MIG.md', '.kanvas/assistent/CANVAS.md']) { const t = await api.vault.read(f); if (t && t.trim().length > 20) extraAssist += '\n\n' + t; }
+    if (chat.assistant) for (const f of ['.vav/assistent/OM-MIG.md', '.vav/assistent/CANVAS.md']) { const t = await api.vault.read(f); if (t && t.trim().length > 20) extraAssist += '\n\n' + t; }
     const system = [get().meta.standing, chat.instructions, chat.assistant ? ASSISTANT_SYSTEM + extraAssist : ''].filter((x) => x && x.trim()).join('\n\n');
     const d = projectOf(p);
     await api.agent.run({
       runId, providerId: chat.provider, model: chat.model, prompt: expanded, history,
-      sessionId: chat.sessionId, cwd: get().projectFolder(d), autoApprove: chat.permission === 'full', system,
+      sessionId: chat.sessionId, cwd, autoApprove: chat.permission === 'full', system,
     });
   },
   stopChat(p) {
@@ -443,12 +582,17 @@ export const useStore = create((set, get) => ({
     if (ev.type !== 'done') { set({ chats: { ...get().chats, [p]: { ...chat, messages: msgs } } }); return; }
 
     last.streaming = false;
+    last.doneAt = Date.now();
     last.text = (last.text || '').trim();
     if (ev.cancelled) last.error = (last.error ? last.error + '\n' : '') + 'Stoppad.';
     msgs[msgs.length - 1] = last;
     const status = last.error && !last.text ? 'error' : 'done';
     get().setChat(p, { messages: msgs, status, finishedAt: Date.now() });
     const runs = { ...get().runs }; delete runs[ev.runId]; set({ runs });
+    if (last.snap) api.git.changes(last.cwd, last.snap).then((changed) => {
+      const cur = get().chats[p]; const i = cur.messages.length - 1;
+      if (cur.messages[i]?.snap === last.snap) get().setChat(p, { messages: cur.messages.map((m, j) => (j === i ? { ...m, changed } : m)) });
+    });
     if (chat.notify) api.notify(`${chat.title} är klar`, (last.text || last.error || '').slice(0, 120));
     if (chat.assistant && last.text) get().applyAssistantBlocks(p, last.text);
     if (status === 'done' && !ev.cancelled) get().runFlowsFrom(p, last.text, (chat.depth || 0) + 1);
@@ -549,7 +693,7 @@ export const useStore = create((set, get) => ({
   },
 }));
 
-const WELCOME_NOTE = `# Välkommen till Kanvas
+const WELCOME_NOTE = `# Välkommen till Väv
 
 En lugn canvas där dina AI-agenter jobbar sida vid sida.
 

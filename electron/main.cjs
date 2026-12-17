@@ -4,8 +4,9 @@ const fs = require('fs');
 const os = require('os');
 const spawn = require('cross-spawn');
 const P = require('./providers.cjs');
+const F = require('./features.cjs');
 
-app.setName('Kanvas');
+app.setName('Väv');
 const isDev = !!process.env.VITE_DEV_SERVER_URL;
 let win;
 
@@ -39,7 +40,7 @@ function getKey(providerId) {
 // ---------------- Valvet (alla filer användaren äger) ----------------
 function vaultRoot() {
   const s = readSettings();
-  return s.vault || path.join(app.getPath('documents'), 'Kanvas');
+  return s.vault || path.join(app.getPath('documents'), 'Väv');
 }
 function inVault(rel) {
   const root = path.resolve(vaultRoot());
@@ -68,11 +69,13 @@ ipcMain.handle('vault:choose', async () => {
   const r = await dialog.showOpenDialog(win, { properties: ['openDirectory', 'createDirectory'], title: 'Välj mapp för valvet' });
   if (r.canceled || !r.filePaths[0]) return null;
   const s = readSettings(); s.vault = r.filePaths[0]; writeSettings(s);
+  F.startWatcher();
   return s.vault;
 });
 ipcMain.handle('vault:list', () => { const r = vaultRoot(); fs.mkdirSync(r, { recursive: true }); return walk(r, r, []); });
 ipcMain.handle('vault:read', (_e, rel) => { try { return fs.readFileSync(inVault(rel), 'utf8'); } catch { return null; } });
-ipcMain.handle('vault:write', (_e, rel, text) => {
+ipcMain.handle('vault:write', (e, rel, text) => {
+  F.noteWrite(rel, e.sender.id);
   const full = inVault(rel);
   fs.mkdirSync(path.dirname(full), { recursive: true });
   const tmp = full + '.tmp';
@@ -83,7 +86,7 @@ ipcMain.handle('vault:write', (_e, rel, text) => {
 ipcMain.handle('vault:delete', (_e, rel) => {
   const full = inVault(rel);
   // Mjuk radering: flytta till .trash så det går att ångra
-  const trash = inVault('.kanvas/trash/' + Date.now() + '-' + path.basename(full));
+  const trash = inVault('.vav/trash/' + Date.now() + '-' + path.basename(full));
   fs.mkdirSync(path.dirname(trash), { recursive: true });
   try { fs.renameSync(full, trash); } catch { /* fanns inte */ }
   return true;
@@ -99,6 +102,10 @@ ipcMain.handle('vault:reveal', (_e, rel) => shell.showItemInFolder(inVault(rel))
 // ---------------- Mappar, editor, terminal ----------------
 ipcMain.handle('dialog:pickFolder', async () => {
   const r = await dialog.showOpenDialog(win, { properties: ['openDirectory', 'createDirectory'] });
+  return r.canceled ? null : r.filePaths[0];
+});
+ipcMain.handle('dialog:pickFile', async () => {
+  const r = await dialog.showOpenDialog(win, { properties: ['openFile'] });
   return r.canceled ? null : r.filePaths[0];
 });
 ipcMain.handle('shell:openPath', (_e, p) => shell.openPath(p));
@@ -208,9 +215,15 @@ ipcMain.handle('providers:models', async (_e, id) => {
 // ---------------- Köra agenter ----------------
 const runs = new Map(); // runId -> { cancel() }
 
-function send(ch, payload) { if (win && !win.isDestroyed()) win.webContents.send(ch, payload); }
+const runOwner = new Map(); // runId -> webContents
+function send(ch, payload) {
+  const wc = runOwner.get(payload.runId) || win?.webContents;
+  if (wc && !wc.isDestroyed()) wc.send(ch, payload);
+  if (payload.type === 'done') runOwner.delete(payload.runId);
+}
 
-ipcMain.handle('agent:run', (_e, opts) => {
+ipcMain.handle('agent:run', (e, opts) => {
+  runOwner.set(opts.runId, e.sender);
   const p = P.getProvider(opts.providerId);
   if (!p) { send('agent:event', { runId: opts.runId, type: 'error', value: 'Okänd AI' }); send('agent:event', { runId: opts.runId, type: 'done' }); return; }
   if (p.kind === 'cli') runCli(p, opts); else runHttp(p, opts);
@@ -283,7 +296,7 @@ async function runHttp(p, opts) {
   const url = p.id === 'pollinations' ? base : base + '/chat/completions';
   const headers = { 'Content-Type': 'application/json' };
   if (key) headers.Authorization = `Bearer ${key}`;
-  if (p.id === 'openrouter') { headers['HTTP-Referer'] = 'https://github.com/Lillkillen46/kanvas'; headers['X-Title'] = 'Kanvas'; }
+  if (p.id === 'openrouter') { headers['HTTP-Referer'] = 'https://github.com/Lillkillen46/vav'; headers['X-Title'] = 'Väv'; }
   try {
     const res = await fetch(url, {
       method: 'POST', headers, signal: ctrl.signal,
@@ -334,11 +347,11 @@ async function pollinationsFallback(opts, emit, ctrl) {
 }
 
 // ---------------- Fönster ----------------
-function createWindow() {
-  win = new BrowserWindow({
+function createWindow({ tab } = {}) {
+  const w = new BrowserWindow({
     width: 1440, height: 900, minWidth: 900, minHeight: 600,
-    backgroundColor: '#0d1020',
-    title: 'Kanvas',
+    backgroundColor: '#18191c',
+    title: tab ? 'Väv · ' + (tab.title || '') : 'Väv',
     autoHideMenuBar: true,
     titleBarStyle: process.platform === 'win32' ? 'hidden' : 'default',
     titleBarOverlay: process.platform === 'win32' ? { color: '#00000000', symbolColor: '#9aa3c7', height: 36 } : undefined,
@@ -350,10 +363,14 @@ function createWindow() {
       sandbox: false,
     },
   });
-  if (isDev) win.loadURL(process.env.VITE_DEV_SERVER_URL);
-  else win.loadFile(path.join(__dirname, '..', 'dist', 'index.html'));
-  win.webContents.setWindowOpenHandler(({ url }) => { if (/^https?:/.test(url)) shell.openExternal(url); return { action: 'deny' }; });
+  const hash = tab ? 'tab=' + encodeURIComponent(JSON.stringify(tab)) : '';
+  if (isDev) w.loadURL(process.env.VITE_DEV_SERVER_URL + (hash ? '#' + hash : ''));
+  else w.loadFile(path.join(__dirname, '..', 'dist', 'index.html'), hash ? { hash } : undefined);
+  w.webContents.setWindowOpenHandler(({ url }) => { if (/^https?:/.test(url)) shell.openExternal(url); return { action: 'deny' }; });
+  if (!tab) { win = w; w.on('closed', () => { for (const o of BrowserWindow.getAllWindows()) o.close(); }); }
+  return w;
 }
+F.init({ vaultRoot, inVault, getMainWindow: () => win, createWindow });
 
 // ---------------- System: prestanda, autostart, håll vaken ----------------
 const { powerSaveBlocker } = require('electron');
@@ -382,8 +399,8 @@ ipcMain.handle('sys:awake', (_e, v) => {
 ipcMain.handle('sys:userData', () => app.getPath('userData'));
 
 ipcMain.handle('window:setOverlay', (_e, color, symbol) => {
-  try { if (process.platform === 'win32') win.setTitleBarOverlay({ color, symbolColor: symbol }); } catch { /* ej stöd */ }
+  for (const w of BrowserWindow.getAllWindows()) { try { if (process.platform === 'win32') w.setTitleBarOverlay({ color, symbolColor: symbol }); } catch { /* ej stöd */ } }
 });
 
-app.whenReady().then(createWindow);
+app.whenReady().then(() => createWindow());
 app.on('window-all-closed', () => { for (const r of runs.values()) r.cancel(); app.quit(); });

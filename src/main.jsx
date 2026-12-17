@@ -4,6 +4,6 @@ import '@fontsource-variable/inter';
 import './styles.css';
 import App from './App.jsx';
 import { useStore } from './store.js';
-window.__kanvas = useStore;
+window.__vav = useStore;
 
 createRoot(document.getElementById('root')).render(<App />);

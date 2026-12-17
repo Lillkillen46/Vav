@@ -6,9 +6,9 @@ import { base, ext, projectOf } from '../formats.js';
 
 export default function Palette() {
   const s = useStore();
-  const [q, setQ] = useState('');
+  const [q, setQ] = useState(s.ui.paletteQuery || '');
   const [sel, setSel] = useState(0);
-  const close = () => s.setUi({ palette: false });
+  const close = () => s.setUi({ palette: false, paletteQuery: '' });
 
   const results = useMemo(() => {
     const ql = q.toLowerCase().trim();
@@ -19,7 +19,7 @@ export default function Palette() {
       const e = ext(f.path);
       if (e === '.canvas' && match(f.path)) out.push({ icon: <I.canvas />, label: base(f.path), sub: projectOf(f.path), run: () => s.openTab({ kind: 'canvas', path: f.path }) });
       if (e === '.focus' && match(f.path)) out.push({ icon: <I.focus />, label: base(f.path), sub: projectOf(f.path), run: () => s.openTab({ kind: 'focus', path: f.path }) });
-      if (e === '.md' && !f.path.startsWith('skills/') && match(f.path)) out.push({ icon: <I.note />, label: base(f.path), sub: projectOf(f.path), run: () => s.openTab({ kind: 'note', path: f.path }) });
+      if (e === '.md' && !f.path.startsWith('skills/') && (match(f.path) || (ql && (s.notes[f.path] || '').toLowerCase().includes(ql)))) out.push({ icon: <I.note />, label: base(f.path), sub: projectOf(f.path), run: () => s.openTab({ kind: 'note', path: f.path }) });
     }
     for (const [p, c] of Object.entries(s.chats)) {
       const hit = match(c.title) ? null : ql && c.messages.find((m) => m.text?.toLowerCase().includes(ql));
@@ -30,7 +30,7 @@ export default function Palette() {
       ['Inställningar', () => s.setUi({ settings: 'general' })],
       ['AI-konton', () => s.setUi({ settings: 'ai' })],
       ['Utseende / skins', () => s.setUi({ settings: 'look' })],
-      ['Öppna valvet i utforskaren', () => window.kanvas.openPath(s.root)],
+      ['Öppna valvet i utforskaren', () => window.vav.openPath(s.root)],
     ];
     for (const [label, run] of actions) if (match(label)) out.push({ icon: <I.spark />, label, sub: 'Kommando', run });
     for (const [id, sk] of Object.entries(s.allSkins())) if (ql && match('skin ' + sk.name)) out.push({ icon: <I.palette />, label: `Skin: ${sk.name}`, sub: 'Utseende', run: () => s.setSkin(id) });

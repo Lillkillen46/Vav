@@ -1,4 +1,4 @@
-// Alla AI-källor Kanvas kan prata med.
+// Alla AI-källor Väv kan prata med.
 // kind 'cli'  = kör ett lokalt CLI-verktyg (använder din befintliga prenumeration/inloggning)
 // kind 'http' = OpenAI-kompatibelt API (lokalt, gratis utan nyckel, eller med egen nyckel)
 const fs = require('fs');
