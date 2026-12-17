@@ -74,6 +74,7 @@
     "portable": {
       "artifactName": "Vav-${version}-portable.${ext}"
     },
-    "npmRebuild": false
+    "npmRebuild": false,
+    "asar": false
   }
 }
