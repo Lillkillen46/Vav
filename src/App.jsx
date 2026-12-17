@@ -31,6 +31,20 @@ function Wallpaper() {
   );
 }
 
+// Liten ruta längst ner när en ny version är nedladdad
+function UpdatePill() {
+  const [st, setSt] = useState(null);
+  useEffect(() => window.vav.update.onStatus(setSt), []);
+  if (st?.status !== 'ready') return null;
+  return (
+    <div className="update-pill">
+      <span className="brand-mark" /> Väv {st.version} är redo
+      <button onClick={() => window.vav.update.restart()}>Starta om</button>
+      <button className="x" onClick={() => setSt(null)}>×</button>
+    </div>
+  );
+}
+
 function View({ tab }) {
   if (!tab) return null;
   if (tab.kind === 'home') return <HomeView />;
@@ -106,6 +120,7 @@ export default function App() {
       {ui.settings && <Settings />}
       {ui.cosy && <div className="cosy-hint">Ctrl+Shift+F eller Esc för att visa allt</div>}
       <Toast />
+      {!IS_SECONDARY && <UpdatePill />}
     </div>
   );
 }

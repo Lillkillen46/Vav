@@ -67,6 +67,21 @@ npm run dist:linux   # AppImage + .deb i release/
 
 På CachyOS/Arch: kör AppImage direkt, eller `npm start`.
 
+## Autostart och autouppdatering
+
+- **Autostart:** Inställningar → Allmänt → Start och körning. Windows använder inloggningslistan, Linux `~/.config/autostart/vav.desktop`. Väv kan starta dold i systemfältet och fortsätta köra när fönstret stängs.
+- **Autouppdatering:** Väv kollar GitHub Releases för `Lillkillen46/vav` var tredje timme och hämtar bara appkoden (`vav-app-<version>.zip`, några MB). Den nya versionen används nästa gång Väv startar. `Väv.exe` ändras aldrig, så Smart App Control påverkas inte. Startar en ny version inte, så går Väv automatiskt tillbaka till den förra.
+
+### Släppa en ny version
+
+```bash
+npm run release        # höjer versionen (0.3.0 → 0.3.1), skapar taggen och pushar
+```
+
+GitHub Actions (`.github/workflows/release.yml`) bygger då `vav-app-*.zip`, Windows-zip och AppImage och lägger dem på en ny release. Alla som kör Väv får uppdateringen automatiskt.
+
+Lägger du till ett nytt npm-paket som körs i appen, höj `vavMinShell` i `package.json` till den nya versionen – då får användarna en länk till att ladda ner hela appen i stället för bara koden.
+
 ## Licens
 
 MIT

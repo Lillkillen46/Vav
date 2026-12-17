@@ -41,16 +41,38 @@ function General() {
   const [login, setLogin] = useState(false);
   const [awake, setAwake] = useState(false);
   const [udata, setUdata] = useState('');
+  const [run, setRun] = useState({ startHidden: true, keepInTray: false });
+  const [upd, setUpd] = useState(null);
+  const [repoDraft, setRepoDraft] = useState('');
   const [editInstr, setEditInstr] = useState(false);
   useEffect(() => {
     window.vav.settings.get().then(setCfg);
     window.vav.sys.login().then(setLogin);
     window.vav.sys.awake().then(setAwake);
     window.vav.sys.userData().then(setUdata);
+    window.vav.sys.runPrefs().then(setRun);
+    window.vav.update.state().then((u) => { setUpd(u); setRepoDraft(u.repo); });
+    return window.vav.update.onStatus((st) => setUpd((u) => ({ ...u, ...st })));
   }, []);
+  const updText = (u) => {
+    if (!u) return '';
+    const m = { checking: 'Letar efter uppdateringar…', downloading: `Laddar ner ${u.version}…`, ready: `Version ${u.version} är nedladdad – används nästa gång Väv startar.`, latest: 'Du har senaste versionen.', none: u.error || 'Inga releaser hittades.', needsFull: `Version ${u.version} kräver en ny nedladdning av hela appen.`, error: 'Kunde inte kolla: ' + u.error, available: `Version ${u.version} finns.` };
+    return m[u.status] || (u.packaged ? 'Kollar automatiskt var tredje timme.' : 'Autouppdatering gäller bara den byggda appen (inte npm run dev).');
+  };
   if (!cfg) return null;
   return (
     <>
+      <Group id="Uppdateringar" title="Uppdateringar">
+        <Row title={<span className="prov-t"><span className="brand-mark" />Väv {upd?.current}</span>} desc={updText(upd)}>
+          {upd?.status === 'ready' && <button className="sbtn primary-s" onClick={() => window.vav.update.restart()}>Starta om nu</button>}
+          {upd?.status === 'needsFull' && upd.url && <button className="sbtn" onClick={() => window.vav.openExternal(upd.url)}>Ladda ner</button>}
+          <button className="sbtn" disabled={upd?.status === 'checking' || upd?.status === 'downloading'} onClick={() => window.vav.update.check()}>Kolla nu</button>
+        </Row>
+        <Row title="Installera uppdateringar automatiskt" desc="Nya versioner laddas ner i bakgrunden (bara appkoden, några MB) och används nästa gång Väv startar. Väv.exe ändras aldrig."><Toggle on={upd?.auto !== false} onChange={async (v) => { await window.vav.update.setAuto(v); setUpd({ ...upd, auto: v }); }} /></Row>
+        <Row title="Uppdateringskälla" desc="GitHub-repot vars releaser Väv hämtar från (måste vara publikt).">
+          <input className="field" value={repoDraft} onChange={(e) => setRepoDraft(e.target.value)} onBlur={async () => setRepoDraft(await window.vav.update.setRepo(repoDraft))} />
+        </Row>
+      </Group>
       <Group id="Chattar" title="Chattar">
         <Row title="Nya chattar" desc="Vilken AI en ny chatt startar med.">
           <Select value={s.meta.defaultProvider} onChange={(v) => s.setMeta({ defaultProvider: v })} options={s.providers.map((p) => [p.id, p.name + (p.ready ? '' : ' (ej redo)')])} />
@@ -69,7 +91,9 @@ function General() {
         </Row>
       </Group>
       <Group id="Start och körning" title="Start och körning">
-        <Row title="Starta Väv när jag loggar in" desc="Öppnar Väv när du loggar in på datorn."><Toggle on={login} onChange={async (v) => setLogin(await window.vav.sys.login(v))} /></Row>
+        <Row title="Starta Väv när jag loggar in" desc={window.vav.platform === 'win32' ? 'Läggs till bland Windows autostartappar (Aktivitetshanteraren → Autostart).' : 'Skapar ~/.config/autostart/vav.desktop.'}><Toggle on={login} onChange={async (v) => setLogin(await window.vav.sys.login(v))} /></Row>
+        <Row title="Starta dold i systemfältet" desc="Vid autostart öppnas inget fönster – klicka på Väv-ikonen i systemfältet."><Toggle on={run.startHidden} onChange={async (v) => setRun(await window.vav.sys.runPrefs({ startHidden: v }))} /></Row>
+        <Row title="Fortsätt köra när fönstret stängs" desc="Stänger du fönstret ligger Väv kvar i systemfältet och agenterna jobbar vidare."><Toggle on={run.keepInTray} onChange={async (v) => setRun(await window.vav.sys.runPrefs({ keepInTray: v }))} /></Row>
         <Row title="Håll datorn vaken" desc="Stoppar datorn från att somna så att agenter inte fryser mitt i."><Toggle on={awake} onChange={async (v) => setAwake(await window.vav.sys.awake(v))} /></Row>
       </Group>
       <Group id="Remote" title="Remote">
@@ -137,7 +161,7 @@ function Providers() {
   const needsKey = (p) => p.kind === 'http' && !['pollinations', 'llm7', 'ollama', 'customhttp'].includes(p.id);
   const ProvRow = ({ p }) => (
     <>
-      <Row title={<span className="prov-t"><ProviderDot id={p.id} size={22} />{p.name}</span>}
+      <Row title={<span className="prov-t"><ProviderDot id={p.id} size={17} boxed />{p.name}</span>}
         desc={p.ready ? `${p.groupName} · Redo${p.note ? ' · ' + p.note : ''}` : `${p.groupName} · ${p.reason}`}
         onClick={() => setOpen(open === p.id ? null : p.id)}>
         {needsKey(p) && !p.ready ? <button className="sbtn" onClick={(e) => { e.stopPropagation(); setOpen(p.id); }}>Anslut</button>
@@ -337,7 +361,7 @@ function Customize() {
 }
 
 const SECTIONS = [
-  ['general', 'Allmänt', I.gear, General, ['Chattar', 'Valv', 'Start och körning', 'Remote', 'Integritet och data']],
+  ['general', 'Allmänt', I.gear, General, ['Uppdateringar', 'Chattar', 'Valv', 'Start och körning', 'Remote', 'Integritet och data']],
   ['performance', 'Prestanda', I.spark, Performance, ['Just nu', 'Rapport']],
   ['ai', 'Leverantörer', I.chat, Providers, ['Anslutna', 'Fler', 'Dina egna']],
   ['skills', 'Färdigheter', I.note, Skills, ['Lägg till', 'Dina färdigheter']],
@@ -347,7 +371,7 @@ const SECTIONS = [
   ['customize', 'Anpassa', I.canvas, Customize, []],
   ['about', 'Om', I.home, () => (
     <Group id="Om">
-      <Row title={<span className="prov-t"><span className="brand-mark" />Väv 0.2.0</span>} desc="En lugn canvas för AI-agenter. Öppen källkod (MIT) av Lillkillen46." />
+      <Row title={<span className="prov-t"><span className="brand-mark" />Väv {window.vav.version || ''}</span>} desc="En lugn canvas för AI-agenter. Öppen källkod (MIT) av Lillkillen46." />
       <Row title="Källkod" desc="github.com/Lillkillen46/vav"><button className="sbtn" onClick={() => window.vav.openExternal('https://github.com/Lillkillen46/vav')}>Öppna</button></Row>
     </Group>
   ), []],

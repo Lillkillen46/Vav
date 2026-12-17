@@ -39,14 +39,14 @@ function ProviderPicker({ chat, onPick }) {
   const groups = useMemo(() => { const g = {}; for (const p of providers) (g[p.groupName] ||= []).push(p); return g; }, [providers]);
   return (
     <>
-      <button className="prov-btn nodrag" onClick={(e) => { loadProviders(); setAnchor(e.currentTarget); }}>{cur?.name || chat.provider}<I.chevron size={10} className="down" /></button>
+      <button className="prov-btn nodrag" onClick={(e) => { loadProviders(); setAnchor(e.currentTarget); }}><ProviderDot id={chat.provider} size={12} />{(cur?.name || chat.provider).replace(/ (Code|CLI|Agent)$/, '')}<I.chevron size={10} className="down" /></button>
       {anchor && (
         <Popover anchor={anchor} onClose={() => setAnchor(null)} width={290}>
           {Object.entries(groups).map(([g, list]) => (
             <div key={g}>
               <div className="menu-head">{g}</div>
               {list.map((p) => (
-                <MenuItem key={p.id} icon={<ProviderDot id={p.id} />} active={p.id === chat.provider} hint={p.ready ? '' : '⚠'}
+                <MenuItem key={p.id} icon={<ProviderDot id={p.id} size={15} />} active={p.id === chat.provider} hint={p.ready ? '' : '⚠'}
                   onClick={() => { onPick({ provider: p.id, model: p.models?.[0] || '', sessionId: null }); setAnchor(null); }}>
                   <div>{p.name}</div>
                   {(!p.ready || p.note) && <div className="mi-sub">{p.ready ? p.note : p.reason}</div>}

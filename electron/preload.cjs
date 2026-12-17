@@ -4,6 +4,7 @@ const inv = (ch) => (...a) => ipcRenderer.invoke(ch, ...a);
 
 contextBridge.exposeInMainWorld('vav', {
   platform: process.platform,
+  version: (process.argv.find((a) => a.startsWith('--vav-version=')) || '').split('=')[1] || '',
   vault: {
     root: inv('vault:root'), choose: inv('vault:choose'), list: inv('vault:list'),
     read: inv('vault:read'), write: inv('vault:write'), remove: inv('vault:delete'),
@@ -30,7 +31,11 @@ contextBridge.exposeInMainWorld('vav', {
     onSend: (fn) => { const h = (_e, v) => fn(v); ipcRenderer.on('remote:send', h); return () => ipcRenderer.removeListener('remote:send', h); },
   },
   onVaultChanged: (fn) => { const h = (_e, v) => fn(v); ipcRenderer.on('vault:changed', h); return () => ipcRenderer.removeListener('vault:changed', h); },
-  sys: { metrics: inv('sys:metrics'), login: inv('sys:login'), awake: inv('sys:awake'), userData: inv('sys:userData') },
+  update: {
+    check: inv('update:check'), state: inv('update:state'), restart: inv('update:restart'), setAuto: inv('update:setAuto'), setRepo: inv('update:setRepo'),
+    onStatus: (fn) => { const h = (_e, v) => fn(v); ipcRenderer.on('update:status', h); return () => ipcRenderer.removeListener('update:status', h); },
+  },
+  sys: { runPrefs: inv('sys:runPrefs'), metrics: inv('sys:metrics'), login: inv('sys:login'), awake: inv('sys:awake'), userData: inv('sys:userData') },
   settings: { get: inv('settings:get'), set: inv('settings:set'), setKey: inv('settings:setKey') },
   providers: { list: inv('providers:list'), models: inv('providers:models') },
   agent: {

@@ -50,13 +50,32 @@ export const I = {
   link: (p) => <S {...p}><path d="M6.5 9.5 9.5 6.5M7 4.5l1-1a2.8 2.8 0 0 1 4 4l-1 1M9 11.5l-1 1a2.8 2.8 0 0 1-4-4l1-1" /></S>,
 };
 
-// Ett litet eget färgat märke per AI (ingen varumärkeslogga)
-export const HUES = { claude: 24, codex: 160, gemini: 215, copilot: 265, cursor: 0, qwen: 280, opencode: 190, customcli: 40, pollinations: 330, llm7: 95, ollama: 30, openrouter: 245, groq: 15, googleai: 200, customhttp: 50 };
-export function ProviderDot({ id, size = 14 }) {
-  const h = HUES[id] ?? 220;
-  return (
-    <span className="pdot" style={{ width: size, height: size, background: `linear-gradient(135deg, hsl(${h} 85% 66%), hsl(${(h + 40) % 360} 75% 50%))` }}>
-      {(id || '?')[0].toUpperCase()}
-    </span>
-  );
+// Riktiga märken för varje AI (från @lobehub/icons, MIT). Saknas ett märke används en neutral bokstav.
+import claude from '@lobehub/icons-static-svg/icons/claudecode-color.svg?raw';
+import codex from '@lobehub/icons-static-svg/icons/codex-color.svg?raw';
+import gemini from '@lobehub/icons-static-svg/icons/geminicli-color.svg?raw';
+import copilot from '@lobehub/icons-static-svg/icons/githubcopilot.svg?raw';
+import cursor from '@lobehub/icons-static-svg/icons/cursor.svg?raw';
+import qwen from '@lobehub/icons-static-svg/icons/qwen-color.svg?raw';
+import opencode from '@lobehub/icons-static-svg/icons/opencode.svg?raw';
+import pollinations from '@lobehub/icons-static-svg/icons/pollinations.svg?raw';
+import ollama from '@lobehub/icons-static-svg/icons/ollama.svg?raw';
+import openrouter from '@lobehub/icons-static-svg/icons/openrouter.svg?raw';
+import groq from '@lobehub/icons-static-svg/icons/groq.svg?raw';
+import aistudio from '@lobehub/icons-static-svg/icons/aistudio.svg?raw';
+
+const LOGOS = { claude, codex, gemini, copilot, cursor, qwen, opencode, pollinations, ollama, openrouter, groq, googleai: aistudio };
+const strip = (svg) => svg.replace(/<title>.*?<\/title>/, '').replace(/ style="[^"]*"/, '');
+const CLEAN = Object.fromEntries(Object.entries(LOGOS).map(([k, v]) => [k, strip(v)]));
+
+// Färgton per AI – används för den svaga toningen av chattkorten
+export const HUES = { claude: 18, codex: 160, gemini: 215, copilot: 265, cursor: 0, qwen: 255, opencode: 190, customcli: 40, pollinations: 150, llm7: 95, ollama: 30, openrouter: 245, groq: 15, googleai: 200, customhttp: 50 };
+
+export function ProviderDot({ id, size = 14, boxed = false }) {
+  const svg = CLEAN[id];
+  const inner = svg
+    ? <span className="plogo" style={{ fontSize: size }} dangerouslySetInnerHTML={{ __html: svg }} />
+    : id === 'customcli' ? <I.terminal size={size} /> : id === 'customhttp' ? <I.link size={size} />
+    : <span className="plogo letter" style={{ width: size, height: size, fontSize: Math.round(size * 0.62) }}>{(id || '?')[0].toUpperCase()}</span>;
+  return boxed ? <span className="plogo-box" style={{ width: size + 14, height: size + 14 }}>{inner}</span> : inner;
 }

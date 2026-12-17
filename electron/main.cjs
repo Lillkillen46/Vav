@@ -1,10 +1,11 @@
-const { app, BrowserWindow, ipcMain, dialog, shell, safeStorage, Notification } = require('electron');
+const { app, BrowserWindow, ipcMain, dialog, shell, safeStorage, Notification, Tray, Menu, nativeImage } = require('electron');
 const path = require('path');
 const fs = require('fs');
 const os = require('os');
 const spawn = require('cross-spawn');
 const P = require('./providers.cjs');
 const F = require('./features.cjs');
+const U = require('./updater.cjs');
 
 app.setName('Väv');
 const isDev = !!process.env.VITE_DEV_SERVER_URL;
@@ -353,6 +354,8 @@ function createWindow({ tab } = {}) {
     backgroundColor: '#18191c',
     title: tab ? 'Väv · ' + (tab.title || '') : 'Väv',
     autoHideMenuBar: true,
+    icon: path.join(__dirname, 'assets', 'icon.png'),
+    show: !(!tab && process.argv.includes(HIDDEN_FLAG)),
     titleBarStyle: process.platform === 'win32' ? 'hidden' : 'default',
     titleBarOverlay: process.platform === 'win32' ? { color: '#00000000', symbolColor: '#9aa3c7', height: 36 } : undefined,
     webPreferences: {
@@ -360,6 +363,7 @@ function createWindow({ tab } = {}) {
       contextIsolation: true,
       nodeIntegration: false,
       webviewTag: true,
+      additionalArguments: [`--vav-version=${global.VAV?.version || app.getVersion()}`],
       sandbox: false,
     },
   });
@@ -367,7 +371,14 @@ function createWindow({ tab } = {}) {
   if (isDev) w.loadURL(process.env.VITE_DEV_SERVER_URL + (hash ? '#' + hash : ''));
   else w.loadFile(path.join(__dirname, '..', 'dist', 'index.html'), hash ? { hash } : undefined);
   w.webContents.setWindowOpenHandler(({ url }) => { if (/^https?:/.test(url)) shell.openExternal(url); return { action: 'deny' }; });
-  if (!tab) { win = w; w.on('closed', () => { for (const o of BrowserWindow.getAllWindows()) o.close(); }); }
+  if (!tab) {
+    win = w;
+    w.webContents.once('did-finish-load', () => global.VAV?.bootOk?.());
+    w.on('close', (e) => {
+      if (!quitting && readSettings().keepInTray) { e.preventDefault(); w.hide(); ensureTray(); }
+    });
+    w.on('closed', () => { for (const o of BrowserWindow.getAllWindows()) o.close(); });
+  }
   return w;
 }
 F.init({ vaultRoot, inVault, getMainWindow: () => win, createWindow });
@@ -381,14 +392,69 @@ ipcMain.handle('sys:metrics', () => {
   const rows = m.map((x) => ({ type: labels[x.type] || x.type, mem: x.memory.workingSetSize * 1024, cpu: x.cpu.percentCPUUsage }));
   return {
     rows, totalMem: rows.reduce((a, r) => a + r.mem, 0), totalCpu: rows.reduce((a, r) => a + r.cpu, 0),
-    free: os.freemem(), total: os.totalmem(), agents: runs.size, version: app.getVersion(),
+    free: os.freemem(), total: os.totalmem(), agents: runs.size, version: global.VAV?.version || app.getVersion(),
     electron: process.versions.electron, platform: `${process.platform} ${os.release()}`,
   };
 });
-ipcMain.handle('sys:login', (_e, v) => {
-  if (typeof v === 'boolean') app.setLoginItemSettings({ openAtLogin: v });
-  return app.getLoginItemSettings().openAtLogin;
+// ---------------- Autostart (Windows: inloggningslistan, Linux: ~/.config/autostart) ----------------
+const HIDDEN_FLAG = '--hidden';
+function linuxDesktopFile() { return path.join(os.homedir(), '.config', 'autostart', 'vav.desktop'); }
+function getAutostart() {
+  if (process.platform === 'linux') return fs.existsSync(linuxDesktopFile());
+  return app.getLoginItemSettings({ args: [HIDDEN_FLAG] }).openAtLogin || app.getLoginItemSettings().openAtLogin;
+}
+function setAutostart(on) {
+  const hidden = readSettings().startHidden !== false;
+  if (process.platform === 'linux') {
+    const f = linuxDesktopFile();
+    if (!on) { fs.rmSync(f, { force: true }); return false; }
+    const exe = process.env.APPIMAGE || process.execPath;
+    const args = app.isPackaged ? '' : ` "${app.getAppPath()}"`;
+    fs.mkdirSync(path.dirname(f), { recursive: true });
+    fs.writeFileSync(f, `[Desktop Entry]\nType=Application\nName=Väv\nComment=Canvas för AI-agenter\nExec="${exe}"${args}${hidden ? ' ' + HIDDEN_FLAG : ''}\nIcon=${path.join(__dirname, 'assets', 'icon.png')}\nX-GNOME-Autostart-enabled=true\nTerminal=false\n`);
+    return true;
+  }
+  // Ta bort ev. gammal post först så att bara en finns kvar
+  app.setLoginItemSettings({ openAtLogin: false, args: [HIDDEN_FLAG] });
+  app.setLoginItemSettings({ openAtLogin: false });
+  if (on) app.setLoginItemSettings({ openAtLogin: true, path: process.execPath, args: hidden ? [HIDDEN_FLAG] : [] });
+  return getAutostart();
+}
+ipcMain.handle('sys:login', (_e, v) => (typeof v === 'boolean' ? setAutostart(v) : getAutostart()));
+ipcMain.handle('sys:runPrefs', (_e, patch) => {
+  const s = readSettings();
+  if (patch) {
+    for (const k of ['startHidden', 'keepInTray']) if (k in patch) s[k] = !!patch[k];
+    writeSettings(s);
+    if ('startHidden' in patch && getAutostart()) setAutostart(true);
+    ensureTray();
+  }
+  return { startHidden: s.startHidden !== false, keepInTray: !!s.keepInTray };
 });
+
+// ---------------- Systemfältet ----------------
+let tray = null;
+let quitting = false;
+function showMain() { if (!win || win.isDestroyed()) createWindow(); else { win.show(); if (win.isMinimized()) win.restore(); win.focus(); } }
+function ensureTray() {
+  const want = !!readSettings().keepInTray || process.argv.includes(HIDDEN_FLAG);
+  if (!want) { tray?.destroy(); tray = null; return; }
+  if (tray) return;
+  const img = nativeImage.createFromPath(path.join(__dirname, 'assets', process.platform === 'win32' ? 'tray.png' : 'tray@2x.png'));
+  tray = new Tray(img.isEmpty() ? nativeImage.createEmpty() : img);
+  tray.setToolTip('Väv');
+  tray.setContextMenu(Menu.buildFromTemplate([
+    { label: 'Öppna Väv', click: showMain },
+    { type: 'separator' },
+    { label: 'Avsluta Väv', click: () => { quitting = true; app.quit(); } },
+  ]));
+  tray.on('click', showMain);
+}
+app.on('before-quit', () => { quitting = true; });
+// Bara en Väv åt gången – en andra start visar det befintliga fönstret.
+if (!app.requestSingleInstanceLock()) app.quit();
+else app.on('second-instance', showMain);
+
 ipcMain.handle('sys:awake', (_e, v) => {
   if (typeof v === 'boolean') {
     if (v && awakeId == null) awakeId = powerSaveBlocker.start('prevent-app-suspension');
@@ -402,5 +468,6 @@ ipcMain.handle('window:setOverlay', (_e, color, symbol) => {
   for (const w of BrowserWindow.getAllWindows()) { try { if (process.platform === 'win32') w.setTitleBarOverlay({ color, symbolColor: symbol }); } catch { /* ej stöd */ } }
 });
 
-app.whenReady().then(() => createWindow());
-app.on('window-all-closed', () => { for (const r of runs.values()) r.cancel(); app.quit(); });
+U.init({ readSettings, writeSettings });
+app.whenReady().then(() => { createWindow(); ensureTray(); });
+app.on('window-all-closed', () => { if (readSettings().keepInTray && !quitting) return; for (const r of runs.values()) r.cancel(); app.quit(); });
