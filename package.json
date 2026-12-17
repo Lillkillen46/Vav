@@ -54,7 +54,8 @@
       "target": [
         "nsis",
         "portable"
-      ]
+      ],
+      "signAndEditExecutable": "false"
     },
     "linux": {
       "target": [
@@ -66,8 +67,13 @@
     },
     "nsis": {
       "oneClick": false,
-      "allowToChangeInstallationDirectory": true
+      "allowToChangeInstallationDirectory": true,
+      "artifactName": "Vav-Setup-${version}.${ext}"
     },
-    "artifactName": "Vav-${version}-${arch}.${ext}"
+    "artifactName": "Vav-${version}-${arch}.${ext}",
+    "portable": {
+      "artifactName": "Vav-${version}-portable.${ext}"
+    },
+    "npmRebuild": false
   }
 }
