@@ -93,6 +93,10 @@ export const useStore = create((set, get) => ({
     api.onVaultChanged((rel) => get().onExternalChange(rel));
     if (!IS_SECONDARY) api.remote.onSend(({ path, text }) => { if (get().chats[path]) get().sendToChat(path, text); });
     setInterval(() => get().tickScheduled(), 10000);
+    api.onTray?.((what) => {
+      if (what === 'settings') get().setUi({ settings: 'general' });
+      if (what === 'newChat') { const t = get().meta.tabs.find((x) => x.path === get().meta.active); if (t?.kind === 'canvas') get().addNode(t.path, 'chat', { x: 120 + Math.random() * 80, y: 80 + Math.random() * 80 }); }
+    });
     await get().loadProviders();
     // Öppna de flikar som var öppna
     for (const t of get().meta.tabs) await get().ensureLoaded(t);

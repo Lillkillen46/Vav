@@ -6,8 +6,11 @@ const spawn = require('cross-spawn');
 const P = require('./providers.cjs');
 const F = require('./features.cjs');
 const U = require('./updater.cjs');
+const A = require('./agents.cjs');
+const INST = require('./install.cjs');
 
 app.setName('Väv');
+if (process.platform === 'win32') app.setAppUserModelId('se.lillkillen46.vav');
 const isDev = !!process.env.VITE_DEV_SERVER_URL;
 let win;
 
@@ -176,7 +179,7 @@ ipcMain.handle('providers:list', () => {
     let ready = true, reason = '';
     if (p.kind === 'cli') {
       if (p.id === 'customcli') { ready = !!s.customCli; reason = ready ? '' : 'Ställ in kommandot i Inställningar'; }
-      else { ready = !!P.findExecutable(p.cmd); reason = ready ? '' : `Installera: ${p.install}`; }
+      else { ready = !!P.findExecutable(p.cmd, A.agentEnv()); reason = ready ? '' : 'Inte installerad – klicka Installera'; }
     } else if (!p.keyless && !p.fixedKey) {
       if (p.id === 'customhttp') { ready = !!s.customHttp?.baseUrl; reason = ready ? '' : 'Ställ in URL i Inställningar'; }
       else { ready = !!s.keys?.[p.id]; reason = ready ? '' : 'Lägg in en gratis nyckel i Inställningar'; }
@@ -239,7 +242,7 @@ function runCli(p, opts) {
   const cwd = opts.cwd && fs.existsSync(opts.cwd) ? opts.cwd : os.homedir();
   let child;
   try {
-    child = spawn(inv.cmd, inv.args, { cwd, env: { ...process.env, FORCE_COLOR: '0', NO_COLOR: '1' }, windowsHide: true });
+    child = spawn(inv.cmd, inv.args, { cwd, env: A.agentEnv({ ...process.env, FORCE_COLOR: '0', NO_COLOR: '1' }), windowsHide: true });
   } catch (err) {
     emit({ type: 'error', value: `Kunde inte starta ${inv.cmd}: ${err.message}` }); emit({ type: 'done' }); return;
   }
@@ -354,7 +357,7 @@ function createWindow({ tab } = {}) {
     backgroundColor: '#18191c',
     title: tab ? 'Väv · ' + (tab.title || '') : 'Väv',
     autoHideMenuBar: true,
-    icon: path.join(__dirname, 'assets', 'icon.png'),
+    icon: path.join(__dirname, 'assets', process.platform === 'win32' ? 'icon.ico' : 'icon.png'),
     show: !(!tab && process.argv.includes(HIDDEN_FLAG)),
     titleBarStyle: process.platform === 'win32' ? 'hidden' : 'default',
     titleBarOverlay: process.platform === 'win32' ? { color: '#00000000', symbolColor: '#9aa3c7', height: 36 } : undefined,
@@ -403,12 +406,13 @@ function getAutostart() {
   if (process.platform === 'linux') return fs.existsSync(linuxDesktopFile());
   return app.getLoginItemSettings({ args: [HIDDEN_FLAG] }).openAtLogin || app.getLoginItemSettings().openAtLogin;
 }
-function setAutostart(on) {
+function setAutostart(on, exePath) {
+  const target = exePath || process.execPath;
   const hidden = readSettings().startHidden !== false;
   if (process.platform === 'linux') {
     const f = linuxDesktopFile();
     if (!on) { fs.rmSync(f, { force: true }); return false; }
-    const exe = process.env.APPIMAGE || process.execPath;
+    const exe = exePath || process.env.APPIMAGE || process.execPath;
     const args = app.isPackaged ? '' : ` "${app.getAppPath()}"`;
     fs.mkdirSync(path.dirname(f), { recursive: true });
     fs.writeFileSync(f, `[Desktop Entry]\nType=Application\nName=Väv\nComment=Canvas för AI-agenter\nExec="${exe}"${args}${hidden ? ' ' + HIDDEN_FLAG : ''}\nIcon=${path.join(__dirname, 'assets', 'icon.png')}\nX-GNOME-Autostart-enabled=true\nTerminal=false\n`);
@@ -417,19 +421,19 @@ function setAutostart(on) {
   // Ta bort ev. gammal post först så att bara en finns kvar
   app.setLoginItemSettings({ openAtLogin: false, args: [HIDDEN_FLAG] });
   app.setLoginItemSettings({ openAtLogin: false });
-  if (on) app.setLoginItemSettings({ openAtLogin: true, path: process.execPath, args: hidden ? [HIDDEN_FLAG] : [] });
+  if (on) app.setLoginItemSettings({ openAtLogin: true, path: target, args: hidden ? [HIDDEN_FLAG] : [] });
   return getAutostart();
 }
 ipcMain.handle('sys:login', (_e, v) => (typeof v === 'boolean' ? setAutostart(v) : getAutostart()));
 ipcMain.handle('sys:runPrefs', (_e, patch) => {
   const s = readSettings();
   if (patch) {
-    for (const k of ['startHidden', 'keepInTray']) if (k in patch) s[k] = !!patch[k];
+    for (const k of ['startHidden', 'keepInTray', 'showTray']) if (k in patch) s[k] = !!patch[k];
     writeSettings(s);
     if ('startHidden' in patch && getAutostart()) setAutostart(true);
     ensureTray();
   }
-  return { startHidden: s.startHidden !== false, keepInTray: !!s.keepInTray };
+  return { startHidden: s.startHidden !== false, keepInTray: !!s.keepInTray, showTray: s.showTray !== false };
 });
 
 // ---------------- Systemfältet ----------------
@@ -437,14 +441,18 @@ let tray = null;
 let quitting = false;
 function showMain() { if (!win || win.isDestroyed()) createWindow(); else { win.show(); if (win.isMinimized()) win.restore(); win.focus(); } }
 function ensureTray() {
-  const want = !!readSettings().keepInTray || process.argv.includes(HIDDEN_FLAG);
+  const st = readSettings();
+  const want = st.showTray !== false || !!st.keepInTray || process.argv.includes(HIDDEN_FLAG);
   if (!want) { tray?.destroy(); tray = null; return; }
   if (tray) return;
-  const img = nativeImage.createFromPath(path.join(__dirname, 'assets', process.platform === 'win32' ? 'tray.png' : 'tray@2x.png'));
+  const img = nativeImage.createFromPath(path.join(__dirname, 'assets', process.platform === 'win32' ? 'tray.ico' : 'tray@2x.png'));
   tray = new Tray(img.isEmpty() ? nativeImage.createEmpty() : img);
   tray.setToolTip('Väv');
   tray.setContextMenu(Menu.buildFromTemplate([
     { label: 'Öppna Väv', click: showMain },
+    { label: 'Ny chatt', click: () => { showMain(); win?.webContents.send('tray:newChat'); } },
+    { type: 'separator' },
+    { label: 'Inställningar', click: () => { showMain(); win?.webContents.send('tray:settings'); } },
     { type: 'separator' },
     { label: 'Avsluta Väv', click: () => { quitting = true; app.quit(); } },
   ]));
@@ -453,7 +461,7 @@ function ensureTray() {
 app.on('before-quit', () => { quitting = true; });
 // Bara en Väv åt gången – en andra start visar det befintliga fönstret.
 if (!app.requestSingleInstanceLock()) app.quit();
-else app.on('second-instance', showMain);
+else app.on('second-instance', (_e, argv) => (argv.includes('--uninstall') ? INST.uninstall() : showMain()));
 
 ipcMain.handle('sys:awake', (_e, v) => {
   if (typeof v === 'boolean') {
@@ -469,5 +477,7 @@ ipcMain.handle('window:setOverlay', (_e, color, symbol) => {
 });
 
 U.init({ readSettings, writeSettings });
-app.whenReady().then(() => { createWindow(); ensureTray(); });
+A.init({ findExecutable: P.findExecutable, saveKey: (id, v) => { const s = readSettings(); s.keys = s.keys || {}; s.keys[id] = encrypt(v); writeSettings(s); } });
+INST.init({ setAutostart });
+app.whenReady().then(() => { if (process.argv.includes('--uninstall')) return; createWindow(); ensureTray(); });
 app.on('window-all-closed', () => { if (readSettings().keepInTray && !quitting) return; for (const r of runs.values()) r.cancel(); app.quit(); });

@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useStore } from '../store.js';
 import { Modal } from './ui.jsx';
+import Terminal from './Terminal.jsx';
 import { I, ProviderDot } from './Icons.jsx';
 import { base } from '../formats.js';
 import { WALL_PRESETS } from '../skins.js';
@@ -90,8 +91,10 @@ function General() {
           <button className="sbtn" onClick={async () => { const v = await window.vav.vault.choose(); if (v) location.reload(); }}>Byt valv…</button>
         </Row>
       </Group>
+      <Group id="Installation" title="Installation"><Installation /></Group>
       <Group id="Start och körning" title="Start och körning">
         <Row title="Starta Väv när jag loggar in" desc={window.vav.platform === 'win32' ? 'Läggs till bland Windows autostartappar (Aktivitetshanteraren → Autostart).' : 'Skapar ~/.config/autostart/vav.desktop.'}><Toggle on={login} onChange={async (v) => setLogin(await window.vav.sys.login(v))} /></Row>
+        <Row title="Visa Väv i systemfältet" desc="En Väv-ikon bland ikonerna nere till höger – klicka för att öppna, högerklicka för meny."><Toggle on={run.showTray !== false} onChange={async (v) => setRun(await window.vav.sys.runPrefs({ showTray: v }))} /></Row>
         <Row title="Starta dold i systemfältet" desc="Vid autostart öppnas inget fönster – klicka på Väv-ikonen i systemfältet."><Toggle on={run.startHidden} onChange={async (v) => setRun(await window.vav.sys.runPrefs({ startHidden: v }))} /></Row>
         <Row title="Fortsätt köra när fönstret stängs" desc="Stänger du fönstret ligger Väv kvar i systemfältet och agenterna jobbar vidare."><Toggle on={run.keepInTray} onChange={async (v) => setRun(await window.vav.sys.runPrefs({ keepInTray: v }))} /></Row>
         <Row title="Håll datorn vaken" desc="Stoppar datorn från att somna så att agenter inte fryser mitt i."><Toggle on={awake} onChange={async (v) => setAwake(await window.vav.sys.awake(v))} /></Row>
@@ -149,47 +152,89 @@ function Performance() {
   );
 }
 
+function LoginModal({ p, cmd, onClose }) {
+  const [k] = useState(Date.now());
+  return (
+    <Modal title={`Logga in på ${p.name}`} onClose={onClose} width={760}>
+      <div className="login-help">Följ stegen nedan. En webbläsare öppnas när du ska logga in – kom sedan tillbaka hit. Stäng när det står att du är inloggad.</div>
+      <div className="login-term"><Terminal id={`login-${p.id}-${k}`} cwd="" command={cmd} /></div>
+      <div className="row-end"><button className="btn primary" onClick={onClose}>Klar</button></div>
+    </Modal>
+  );
+}
+
 function Providers() {
   const providers = useStore((s) => s.providers);
   const loadProviders = useStore((s) => s.loadProviders);
   const [cfg, setCfg] = useState(null);
+  const [ag, setAg] = useState({});
+  const [busy, setBusy] = useState({});
+  const [prog, setProg] = useState({});
+  const [login, setLogin] = useState(null);
   const [open, setOpen] = useState(null);
   const [key, setKey] = useState('');
-  useEffect(() => { window.vav.settings.get().then(setCfg); loadProviders(); }, []);
+  const refresh = async () => { setAg(await window.vav.agents.status()); setCfg(await window.vav.settings.get()); loadProviders(); };
+  useEffect(() => { refresh(); return window.vav.agents.onProgress((v) => setProg((p) => ({ ...p, [v.id]: v.text.trim().split('\n').pop() }))); }, []);
   if (!cfg) return null;
-  const saveKey = async (id, v) => { await window.vav.settings.setKey(id, v); setKey(''); setCfg(await window.vav.settings.get()); loadProviders(); };
+  const saveKey = async (id, v) => { await window.vav.settings.setKey(id, v); setKey(''); refresh(); };
   const needsKey = (p) => p.kind === 'http' && !['pollinations', 'llm7', 'ollama', 'customhttp'].includes(p.id);
+  const doInstall = async (p) => {
+    setBusy((b) => ({ ...b, [p.id]: true }));
+    const r = await window.vav.agents.install(p.id);
+    setBusy((b) => ({ ...b, [p.id]: false }));
+    if (!r.ok) useStore.getState().toast(`Kunde inte installera ${p.name}: ${r.error}`);
+    await refresh();
+    if (r.ok) setLogin(p);
+  };
+  const statusText = (p) => {
+    const a = ag[p.id];
+    if (p.kind === 'cli' && a) {
+      if (busy[p.id]) return `Installerar… ${prog[p.id] || ''}`;
+      if (!a.installed) return a.canInstall ? 'Inte installerad' : 'Installeras med Cursors egen installerare';
+      if (a.loggedIn === true) return 'Inloggad · Redo';
+      if (a.loggedIn === false) return 'Installerad · Inte inloggad';
+      return 'Installerad';
+    }
+    if (p.id === 'openrouter') return p.ready ? 'Ansluten · Gratismodeller slutar på :free' : 'Inte ansluten · Gratismodeller kräver inget kort';
+    return p.ready ? (p.note || 'Redo') : p.reason;
+  };
+  const Action = ({ p }) => {
+    const a = ag[p.id];
+    if (p.kind === 'cli' && a && p.id !== 'customcli') {
+      if (busy[p.id]) return <button className="sbtn" disabled><span className="spin small" /> Installerar</button>;
+      if (!a.installed && a.canInstall) return <button className="sbtn primary-s" onClick={() => doInstall(p)}>Installera</button>;
+      if (!a.installed) return <button className="sbtn" onClick={() => window.vav.openExternal('https://cursor.com/cli')}>Hämta</button>;
+      if (a.loggedIn !== true) return <button className="sbtn primary-s" onClick={() => setLogin(p)}>Logga in</button>;
+      return <button className="sbtn" onClick={() => setLogin(p)}>Logga in igen</button>;
+    }
+    if (p.id === 'openrouter') return <button className={`sbtn${p.ready ? '' : ' primary-s'}`} onClick={async () => { useStore.getState().toast('Logga in i webbläsaren som öppnades…'); const r = await window.vav.agents.openrouter(); useStore.getState().toast(r.ok ? 'OpenRouter är anslutet' : 'Kunde inte ansluta: ' + r.error); refresh(); }}>{p.ready ? 'Anslut igen' : 'Anslut'}</button>;
+    if (needsKey(p)) return <button className={`sbtn${p.ready ? '' : ' primary-s'}`} onClick={() => setOpen(open === p.id ? null : p.id)}>{p.ready ? 'Ändra nyckel' : 'Anslut'}</button>;
+    return <button className="sbtn" onClick={refresh}>Kolla igen</button>;
+  };
   const ProvRow = ({ p }) => (
     <>
-      <Row title={<span className="prov-t"><ProviderDot id={p.id} size={17} boxed />{p.name}</span>}
-        desc={p.ready ? `${p.groupName} · Redo${p.note ? ' · ' + p.note : ''}` : `${p.groupName} · ${p.reason}`}
-        onClick={() => setOpen(open === p.id ? null : p.id)}>
-        {needsKey(p) && !p.ready ? <button className="sbtn" onClick={(e) => { e.stopPropagation(); setOpen(p.id); }}>Anslut</button>
-          : <button className="sbtn" onClick={(e) => { e.stopPropagation(); loadProviders(); }}>Kolla igen</button>}
-        <I.chevron className={`row-chev${open === p.id ? ' open' : ''}`} />
+      <Row title={<span className="prov-t"><ProviderDot id={p.id} size={17} boxed />{p.name}</span>} desc={statusText(p)}>
+        <Action p={p} />
       </Row>
-      {open === p.id && (
+      {open === p.id && needsKey(p) && (
         <div className="sr-more">
-          {p.kind === 'cli' && p.id !== 'customcli' && <div className="sr-desc">Väv kör din egen inloggning i <code>{p.name}</code>. {p.ready ? 'Installerat och hittat i PATH.' : <>Installera med <code>{p.reason.replace('Installera: ', '')}</code> och logga in en gång i terminalen.</>}</div>}
-          {needsKey(p) && (
-            <div className="set-row">
-              <input className="field grow" type="password" placeholder={cfg.keys[p.id] ? '•••••• sparad' : 'Klistra in nyckel'} value={key} onChange={(e) => setKey(e.target.value)} />
-              <button className="sbtn" onClick={() => saveKey(p.id, key)}>Spara</button>
-              {cfg.keys[p.id] && <button className="sbtn" onClick={() => saveKey(p.id, '')}>Ta bort</button>}
-              {p.keyUrl && <button className="sbtn" onClick={() => window.vav.openExternal(p.keyUrl)}>Skaffa gratis</button>}
-            </div>
-          )}
-          {p.keyless && <div className="sr-desc">Ingen inloggning eller nyckel behövs. {p.note}</div>}
+          <div className="set-row">
+            <input className="field grow" type="password" placeholder={cfg.keys[p.id] ? '•••••• sparad' : 'Klistra in nyckel'} value={key} onChange={(e) => setKey(e.target.value)} />
+            <button className="sbtn" onClick={() => saveKey(p.id, key)}>Spara</button>
+            {cfg.keys[p.id] && <button className="sbtn" onClick={() => saveKey(p.id, '')}>Ta bort</button>}
+            {p.keyUrl && <button className="sbtn" onClick={() => window.vav.openExternal(p.keyUrl)}>Skaffa gratis nyckel</button>}
+          </div>
         </div>
       )}
     </>
   );
-  const ready = providers.filter((p) => p.ready);
-  const rest = providers.filter((p) => !p.ready && !p.id.startsWith('custom'));
+  const isReady = (p) => (p.kind === 'cli' && ag[p.id] ? ag[p.id].installed && ag[p.id].loggedIn !== false : p.ready);
+  const ready = providers.filter((p) => isReady(p) && !p.id.startsWith('custom'));
+  const rest = providers.filter((p) => !isReady(p) && !p.id.startsWith('custom'));
   return (
     <>
       <Group id="Anslutna" title="Anslutna">{ready.length ? ready.map((p) => <ProvRow key={p.id} p={p} />) : <Row title="Inga ännu" desc="Pollinations och LLM7 fungerar utan inloggning." />}</Group>
-      <Group id="Fler" title="Väv egna">{rest.map((p) => <ProvRow key={p.id} p={p} />)}</Group>
+      <Group id="Kodagenter" title="Kodagenter">{rest.map((p) => <ProvRow key={p.id} p={p} />)}</Group>
       <Group id="Dina egna" title="Dina egna">
         <Row title={<span className="prov-t"><span className="plus-ic"><I.plus /></span>Eget API</span>} desc="Valfritt OpenAI-kompatibelt API (LM Studio, vLLM, Together …)">
           <input className="field" placeholder="https://…/v1" value={cfg.customHttp.baseUrl} onChange={(e) => setCfg({ ...cfg, customHttp: { baseUrl: e.target.value } })} onBlur={() => { window.vav.settings.set({ customHttp: cfg.customHttp }); loadProviders(); }} />
@@ -198,6 +243,23 @@ function Providers() {
           <input className="field" placeholder="kommando" value={cfg.customCli} onChange={(e) => setCfg({ ...cfg, customCli: e.target.value })} onBlur={() => { window.vav.settings.set({ customCli: cfg.customCli }); loadProviders(); }} />
         </Row>
       </Group>
+      {login && <LoginModal p={login} cmd={ag[login.id]?.loginCmd || login.id} onClose={() => { setLogin(null); setTimeout(refresh, 400); }} />}
+    </>
+  );
+}
+
+function Installation() {
+  const [st, setSt] = useState(null);
+  useEffect(() => { window.vav.install?.state().then(setSt); }, []);
+  if (!st) return null;
+  if (!st.supported) return <Row title="Installation" desc="Hanteras inte i utvecklingsläge." />;
+  return (
+    <>
+      <Row title="Installerad" desc={st.installed ? `I ${st.location}` : 'Väv körs direkt från den uppackade mappen.'}>
+        {!st.installed && <button className="sbtn primary-s" onClick={async () => { await window.vav.install.run({ desktop: true, startMenu: true, relaunch: true, location: st.defaultLocation }); }}>Installera nu</button>}
+        {st.installed && <button className="sbtn" onClick={() => window.vav.install.run({ desktop: true, startMenu: true, relaunch: false, location: st.location })}>Skapa genvägar igen</button>}
+      </Row>
+      {st.installed && <Row title="Avinstallera Väv" desc="Tar bort programmet och genvägarna. Ditt valv ligger kvar."><button className="sbtn danger-text" onClick={() => window.vav.install.uninstall()}>Avinstallera…</button></Row>}
     </>
   );
 }
@@ -361,9 +423,9 @@ function Customize() {
 }
 
 const SECTIONS = [
-  ['general', 'Allmänt', I.gear, General, ['Uppdateringar', 'Chattar', 'Valv', 'Start och körning', 'Remote', 'Integritet och data']],
+  ['general', 'Allmänt', I.gear, General, ['Uppdateringar', 'Chattar', 'Valv', 'Installation', 'Start och körning', 'Remote', 'Integritet och data']],
   ['performance', 'Prestanda', I.gauge, Performance, ['Just nu', 'Rapport']],
-  ['ai', 'Leverantörer', I.cpu, Providers, ['Anslutna', 'Fler', 'Dina egna']],
+  ['ai', 'Leverantörer', I.cpu, Providers, ['Anslutna', 'Kodagenter', 'Dina egna']],
   ['skills', 'Färdigheter', I.layers, Skills, ['Lägg till', 'Dina färdigheter']],
   ['assistant', 'Assistent', I.agent, Assistant, []],
   ['shortcuts', 'Kortkommandon', I.keyboard, Shortcuts, ['Filter', 'Canvas', 'App', 'Fasta tangenter']],

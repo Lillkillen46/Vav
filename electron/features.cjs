@@ -110,7 +110,7 @@ ipcMain.handle('term:create', (e, { id, cwd, command }) => {
   const shellCmd = win ? (process.env.COMSPEC && fs.existsSync('C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe') ? 'powershell.exe' : 'cmd.exe') : (process.env.SHELL || '/bin/bash');
   const p = pty.spawn(shellCmd, win ? ['-NoLogo'] : ['-l'], {
     name: 'xterm-256color', cols: 100, rows: 30,
-    cwd: cwd && fs.existsSync(cwd) ? cwd : os.homedir(), env: { ...process.env, TERM: 'xterm-256color', COLORTERM: 'truecolor' },
+    cwd: cwd && fs.existsSync(cwd) ? cwd : os.homedir(), env: require('./agents.cjs').agentEnv({ ...process.env, TERM: 'xterm-256color', COLORTERM: 'truecolor' }),
   });
   p.wc = e.sender;
   p.backlog = '';

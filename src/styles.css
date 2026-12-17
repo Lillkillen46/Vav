@@ -894,3 +894,25 @@ h1, h2, h3, .brand, .chat-title, .kcard-title, .frame-label { letter-spacing: -0
 .wall-tile, .focus-cell { border-radius: 14px; box-shadow: var(--hi), var(--lift); border-color: rgb(255 255 255 / .07); }
 ::-webkit-scrollbar { width: 8px; height: 8px; }
 ::-webkit-scrollbar-thumb { background: rgb(255 255 255 / .08); border-radius: 8px; border: 2px solid transparent; background-clip: padding-box; }
+/* Installationsguide */
+.iw-back { place-items: center; padding-top: 0; z-index: 2000; }
+.iw { width: 560px; padding: 26px 28px 18px; }
+.iw-hero { display: flex; gap: 18px; align-items: flex-start; margin-bottom: 20px; }
+.iw-hero h2 { margin: 0 0 6px; font-size: 22px; letter-spacing: -.02em; }
+.iw-hero p { margin: 0; color: var(--k-muted); line-height: 1.5; }
+.brand-mark.big-static { width: 52px; height: 52px; border-radius: 15px; flex: none; }
+.brand-mark.big-static::after { inset: 12px 9px; border-width: 0 4px; }
+.iw-field { margin-bottom: 14px; }
+.iw-label { display: block; font-size: 11px; text-transform: uppercase; letter-spacing: .07em; color: var(--k-faint); font-weight: 600; margin-bottom: 6px; }
+.iw-path { display: flex; gap: 8px; align-items: center; }
+.iw-path code { flex: 1; background: rgb(255 255 255 / .04); border: 1px solid var(--glass-line); border-radius: 9px; padding: 8px 10px; font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.iw-checks { display: grid; gap: 2px; border: 1px solid var(--glass-line); border-radius: 12px; padding: 4px; background: rgb(255 255 255 / .02); }
+.iw-check { display: flex; gap: 12px; align-items: flex-start; padding: 10px 12px; border-radius: 9px; cursor: pointer; }
+.iw-check:hover { background: rgb(255 255 255 / .035); }
+.iw-check input { width: 17px; height: 17px; accent-color: var(--k-accent); margin-top: 2px; }
+.iw-check b { display: block; font-weight: 600; font-size: 13.5px; }
+.iw-check small { display: block; color: var(--k-muted); font-size: 12px; margin-top: 2px; }
+.iw .row-end { margin-top: 20px; }
+.iw-foot { margin-top: 14px; font-size: 11.5px; color: var(--k-faint); text-align: center; }
+.login-help { color: var(--k-muted); font-size: 13px; margin-bottom: 10px; line-height: 1.5; }
+.login-term { height: 380px; display: flex; border: 1px solid var(--glass-line); border-radius: 12px; overflow: hidden; background: #0d0e11; }

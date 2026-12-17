@@ -7,6 +7,7 @@ import Settings from './components/Settings.jsx';
 import { TabBar, HomeView, FocusView, NoteView, ChatTab, CardTab, WebTab } from './components/Views.jsx';
 import { projectOf } from './formats.js';
 import { WALL_PRESETS } from './skins.js';
+import InstallWizard from './components/InstallWizard.jsx';
 
 function Toast() {
   const toast = useStore((s) => s.ui.toast);
@@ -121,6 +122,7 @@ export default function App() {
       {ui.cosy && <div className="cosy-hint">Ctrl+Shift+F eller Esc för att visa allt</div>}
       <Toast />
       {!IS_SECONDARY && <UpdatePill />}
+      {!IS_SECONDARY && <InstallWizard />}
     </div>
   );
 }

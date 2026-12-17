@@ -30,7 +30,13 @@ contextBridge.exposeInMainWorld('vav', {
     start: inv('remote:start'), stop: inv('remote:stop'), status: inv('remote:status'),
     onSend: (fn) => { const h = (_e, v) => fn(v); ipcRenderer.on('remote:send', h); return () => ipcRenderer.removeListener('remote:send', h); },
   },
+  onTray: (fn) => { const a = () => fn('newChat'); const b = () => fn('settings'); ipcRenderer.on('tray:newChat', a); ipcRenderer.on('tray:settings', b); return () => { ipcRenderer.removeListener('tray:newChat', a); ipcRenderer.removeListener('tray:settings', b); }; },
   onVaultChanged: (fn) => { const h = (_e, v) => fn(v); ipcRenderer.on('vault:changed', h); return () => ipcRenderer.removeListener('vault:changed', h); },
+  agents: {
+    status: inv('agents:status'), install: inv('agents:install'), openrouter: inv('agents:openrouter'),
+    onProgress: (fn) => { const h = (_e, v) => fn(v); ipcRenderer.on('agents:progress', h); return () => ipcRenderer.removeListener('agents:progress', h); },
+  },
+  install: { state: inv('install:state'), pickDir: inv('install:pickDir'), run: inv('install:run'), skip: inv('install:skip'), uninstall: inv('install:uninstall') },
   update: {
     check: inv('update:check'), state: inv('update:state'), restart: inv('update:restart'), setAuto: inv('update:setAuto'), setRepo: inv('update:setRepo'),
     onStatus: (fn) => { const h = (_e, v) => fn(v); ipcRenderer.on('update:status', h); return () => ipcRenderer.removeListener('update:status', h); },
