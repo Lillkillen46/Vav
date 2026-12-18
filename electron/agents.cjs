@@ -111,7 +111,7 @@ function resolveEntry(id) {
   return { kind: 'exe', file };
 }
 function systemNode() {
-  const dirs = (process.env.PATH || process.env.Path || '').split(path.delimiter);
+  const dirs = currentPath().split(path.delimiter);
   for (const d of dirs) { const f = path.join(d, process.platform === 'win32' ? 'node.exe' : 'node'); if (exists(f)) return f; }
   return null;
 }
@@ -181,8 +181,37 @@ function ensureShim() {
     fs.chmodSync(f, 0o755);
   }
 }
+// Windows: program som installeras medan Väv körs (Git, Node …) hamnar i registrets PATH, men inte i Väv:s egen.
+// Läs därför in den aktuella PATH från registret (cachas 30 s) och lägg till det som saknas.
+let regPath = { at: 0, val: '' };
+function freshWinPath() {
+  if (process.platform !== 'win32') return '';
+  if (Date.now() - regPath.at < 30000) return regPath.val;
+  const q = (key) => {
+    try {
+      const out = require('child_process').execFileSync('reg', ['query', key, '/v', 'Path'], { encoding: 'utf8', timeout: 3000, windowsHide: true });
+      const m = out.match(/\sPath\s+REG_(?:EXPAND_)?SZ\s+(.*)/i);
+      return m ? m[1].trim() : '';
+    } catch { return ''; }
+  };
+  const env = (n) => { const k = Object.keys(process.env).find((x) => x.toLowerCase() === n.toLowerCase()); return k ? process.env[k] : `%${n}%`; };
+  const val = [q('HKLM\\SYSTEM\\CurrentControlSet\\Control\\Session Manager\\Environment'), q('HKCU\\Environment')]
+    .filter(Boolean).map((x) => x.replace(/%([^%]+)%/g, (_, n) => env(n))).join(';');
+  regPath = { at: Date.now(), val };
+  return val;
+}
+function mergePath(...parts) {
+  const seen = new Set(); const out = [];
+  for (const p of parts.join(path.delimiter).split(path.delimiter)) {
+    const k = process.platform === 'win32' ? p.toLowerCase().replace(/\\+$/, '') : p;
+    if (p && !seen.has(k)) { seen.add(k); out.push(p); }
+  }
+  return out.join(path.delimiter);
+}
+const currentPath = () => mergePath(process.env.PATH || process.env.Path || '', freshWinPath());
+
 function hasSystemNode() {
-  const dirs = (process.env.PATH || process.env.Path || '').split(path.delimiter);
+  const dirs = currentPath().split(path.delimiter);
   const names = process.platform === 'win32' ? ['node.exe'] : ['node'];
   return dirs.some((d) => names.some((n) => exists(path.join(d, n))));
 }
@@ -192,7 +221,7 @@ function agentEnv(base = process.env) {
   let more = {};
   if (!hasSystemNode()) { try { ensureShim(); extra.unshift(shimDir()); more = { VAV_NODE_EXE: process.execPath }; } catch { /* ok */ } }
   const key = Object.keys(base).find((k) => k.toLowerCase() === 'path') || 'PATH';
-  return { ...base, ...more, [key]: [...extra, base[key] || ''].join(path.delimiter) };
+  return { ...base, ...more, [key]: mergePath(...extra, base[key] || '', freshWinPath()) };
 }
 
 const installing = new Map(); // id -> child

@@ -83,7 +83,8 @@ async function buildDevTeam(fromPath) {
   const poePick = (...res) => {
     for (const re of res) {
       const small = /mini|flash|haiku/i.test(re.source);
-      const m = poeModels.filter((x) => re.test(x) && !skip.test(x) && (small || !/mini|haiku/i.test(x))).sort((a, b) => b.localeCompare(a, 'en', { numeric: true }))[0];
+      // "-pro"-varianter av GPT kostar mycket poäng – välj dem bara om man bett om dem
+      const m = poeModels.filter((x) => re.test(x) && !skip.test(x) && (small || !/mini|haiku/i.test(x)) && (/pro/i.test(re.source) || !/gpt.*-pro\b/i.test(x))).sort((a, b) => b.localeCompare(a, 'en', { numeric: true }))[0];
       if (m) return m;
     }
     return '';
