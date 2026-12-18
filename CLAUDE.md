@@ -22,6 +22,8 @@ Väv är en canvas-app för AI-agenter (Electron + Vite + React), för Windows o
 
 ## Git
 - Kör alltid `git pull` innan du börjar ändra något och igen precis innan du pushar – fler än en (människor och agenter) pushar till `main`.
+- Committa inte `package-lock.json` om du inte faktiskt ändrat beroenden – npm på ägarens dator skriver om den vid varje
+  `npm install`. Återställ den med `git checkout -- package-lock.json` innan du committar.
 
 ## Släppa en ny version
 - En push till `main` **utan** versionsändring publicerar ingenting.
