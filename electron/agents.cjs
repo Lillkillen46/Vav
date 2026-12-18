@@ -63,7 +63,7 @@ function loginExternal(id, name) {
   const title = `Väv – logga in på ${name || id}`;
   try {
     if (process.platform === 'win32') {
-      const line = `"start "${title}" /d "${home}" cmd /d /k "${cmd} & echo. & echo Klart! Stäng det här fönstret och gå tillbaka till Väv.""`;
+      const line = `"start "${title}" /d "${home}" cmd /d /k "${cmd} & echo. & echo När du är inloggad kan du stänga det här fönstret och gå tillbaka till Väv.""`;
       spawn('cmd.exe', ['/d', '/s', '/c', line], { env: agentEnv(), detached: true, stdio: 'ignore', windowsHide: true, windowsVerbatimArguments: true }).unref();
     } else {
       return { ok: false, error: 'Används bara på Windows' };
@@ -120,7 +120,10 @@ function ensureShim() {
   fs.mkdirSync(dir, { recursive: true });
   const exe = process.execPath;
   if (process.platform === 'win32') {
-    fs.writeFileSync(path.join(dir, 'node.cmd'), `@echo off\r\nset ELECTRON_RUN_AS_NODE=1\r\n"${exe}" %*\r\n`);
+    // Sökvägen till Väv.exe skrivs INTE in i filen: cmd läser .cmd-filer med en gammal teckentabell,
+    // så "Väv" blir fel och ger "Det går inte att hitta sökvägen". Den kommer i stället via en miljövariabel.
+    void exe;
+    fs.writeFileSync(path.join(dir, 'node.cmd'), '@echo off\r\nsetlocal\r\nset ELECTRON_RUN_AS_NODE=1\r\n"%VAV_NODE_EXE%" %*\r\n');
   } else {
     const f = path.join(dir, 'node');
     fs.writeFileSync(f, `#!/bin/sh\nELECTRON_RUN_AS_NODE=1 exec "${exe}" "$@"\n`);
@@ -135,9 +138,10 @@ function hasSystemNode() {
 // Miljön som alla agenter körs med: Väv:s egna agenter först i PATH
 function agentEnv(base = process.env) {
   const extra = [binDir()];
-  if (!hasSystemNode()) { try { ensureShim(); extra.unshift(shimDir()); } catch { /* ok */ } }
+  let more = {};
+  if (!hasSystemNode()) { try { ensureShim(); extra.unshift(shimDir()); more = { VAV_NODE_EXE: process.execPath }; } catch { /* ok */ } }
   const key = Object.keys(base).find((k) => k.toLowerCase() === 'path') || 'PATH';
-  return { ...base, [key]: [...extra, base[key] || ''].join(path.delimiter) };
+  return { ...base, ...more, [key]: [...extra, base[key] || ''].join(path.delimiter) };
 }
 
 const installing = new Map(); // id -> child
