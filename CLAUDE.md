@@ -32,6 +32,8 @@ Väv är en canvas-app för AI-agenter (Electron + Vite + React), för Windows o
   Smart appkontroll är på – därför öppnas inloggning/terminal i Windows egen terminal i det läget.
 - **Autouppdateringen skickar bara `dist/`, `electron/` och `package.json`.** Nya npm-beroenden eller ändringar i
   `bootstrap.cjs` kommer bara med i en ny hel zip. Kräver koden ett nytt beroende: höj `vavMinShell`.
+- `@homebridge/node-pty-prebuilt-multiarch` (terminaler) är en **valfri** dependency: på Windows med Smart appkontroll
+  stoppas den och `npm install` hoppar då över den. Koden måste klara att den saknas (`pty` = null).
 - Sökvägar med å/ä/ö: skriv aldrig in sökvägar i `.cmd`-filer (cmd läser dem med fel teckentabell) – skicka via miljövariabler.
 - Kopiera inte kod, bilder eller texter från Morphy (appen vi inspirerats av) – bara egen kod.
 - Pusha aldrig med `--force` till `main`.
