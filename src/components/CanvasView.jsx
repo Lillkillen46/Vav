@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { ReactFlow, ReactFlowProvider, Background, BackgroundVariant, MiniMap, Controls, useReactFlow, MarkerType } from '@xyflow/react';
+import { ReactFlow, ReactFlowProvider, Background, BackgroundVariant, MiniMap, useReactFlow, MarkerType } from '@xyflow/react';
 import { useStore, bestProvider } from '../store.js';
 import { nodeTypes, CanvasCtx } from './Nodes.jsx';
 import { I, ProviderDot } from './Icons.jsx';
@@ -313,8 +313,6 @@ export default function CanvasView({ path }) {
   return (
     <div className="canvas-wrap">
       <div className="crumbs-bar">
-        <button className="icon-btn small" title="Tillbaka"><I.arrowLeft size={14} /></button>
-        <button className="icon-btn small dim" title="Framåt"><I.arrowRight size={14} /></button>
         <span className="crumb">{path.split('/').slice(0, -1).join(' / ')}</span><span className="crumb-sep">/</span><b>{base(path)}</b>
       </div>
       <CanvasCtx.Provider value={path}><ReactFlowProvider key={path}><Inner path={path} /></ReactFlowProvider></CanvasCtx.Provider>

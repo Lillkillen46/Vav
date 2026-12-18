@@ -314,7 +314,7 @@ export default function ChatPanel({ path, compact = false, header = true, dragHa
           <div className="grow" />
           {chat.view === 'terminal' && <button className="term-back nodrag" onClick={() => setChat(path, { view: 'chat' })}>← Chatt</button>}
           <FolderChip path={path} chat={chat} />
-          <button className="icon-btn small nodrag head-more" onClick={(e) => setMenu(e.currentTarget)}><I.dots size={13} /></button>
+          <button className="icon-btn small nodrag head-more" title="Fler val" onClick={(e) => setMenu(e.currentTarget)}><I.dots size={13} /></button>
           {menu && <ChatMenu path={path} chat={chat} anchor={menu} onClose={() => setMenu(null)} />}
         </div>
       )}
@@ -340,7 +340,7 @@ export default function ChatPanel({ path, compact = false, header = true, dragHa
           {chat.status === 'working' && <WorkingLine chat={chat} />}
           {(chat.scheduled || []).map((x) => (
             <div key={x.id} className="msg user scheduled"><div className="bubble">{x.text}
-              <div className="sched-meta">SCHEMALAGD · {Math.max(1, Math.round((x.at - Date.now()) / 60000))} MIN · <button onClick={() => useStore.getState().unschedule(path, x.id)}>TA BORT</button></div></div></div>
+              <div className="sched-meta">Schemalagd · {Math.max(1, Math.round((x.at - Date.now()) / 60000))} min · <button onClick={() => useStore.getState().unschedule(path, x.id)}>Ta bort</button></div></div></div>
           ))}
         </div>
         <Composer path={path} chat={chat} providerName={short} />

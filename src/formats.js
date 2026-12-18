@@ -88,8 +88,15 @@ export function newChat(over = {}) {
     ...over,
   };
 }
+// Äldre eller trasiga filer kan sakna meddelanden eller ha skräp i listan
+const validMessages = (m) => (Array.isArray(m) ? m.filter((x) => x && typeof x === 'object') : []);
+// Slutet av det senaste svaret (eller felet), för chattkorten i Cockpit och Fokus
+export function lastReply(chat, max = 500) {
+  const m = validMessages(chat?.messages).reverse().find((x) => x.role === 'assistant');
+  return String(m?.text || m?.error || '').slice(-max);
+}
 export function chatFromFile(text) {
-  try { const j = JSON.parse(text); if (j && j.format?.startsWith('vav-chat')) return { ...newChat(), ...j, status: j.status === 'working' ? 'idle' : j.status }; } catch { /* trasig */ }
+  try { const j = JSON.parse(text); if (j && j.format?.startsWith('vav-chat')) return { ...newChat(), ...j, messages: validMessages(j.messages), status: j.status === 'working' ? 'idle' : j.status }; } catch { /* trasig */ }
   return null;
 }
 export const chatToFile = (c) => JSON.stringify(c, null, 2);

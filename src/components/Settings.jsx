@@ -4,7 +4,7 @@ import { Modal } from './ui.jsx';
 import Terminal from './Terminal.jsx';
 import { I, ProviderDot } from './Icons.jsx';
 import { base } from '../formats.js';
-import { WALL_PRESETS } from '../skins.js';
+import { ACCENTS, WALL_PRESETS } from '../skins.js';
 
 // ---------- Byggstenar (grupp-kort med rader, som en riktig inställningsapp) ----------
 const Group = ({ id, title, children }) => (
@@ -20,7 +20,7 @@ const Row = ({ title, desc, children, onClick }) => (
   </div>
 );
 const Toggle = ({ on, onChange }) => (
-  <button className={`toggle${on ? ' on' : ''}`} onClick={(e) => { e.stopPropagation(); onChange(!on); }}><span /></button>
+  <button type="button" role="switch" aria-checked={!!on} className={`toggle${on ? ' on' : ''}`} onClick={(e) => { e.stopPropagation(); onChange(!on); }}><span /></button>
 );
 const Select = ({ value, onChange, options }) => (
   <select className="set-select" value={value} onChange={(e) => onChange(e.target.value)}>
@@ -306,7 +306,6 @@ function Shortcuts() {
   );
 }
 
-const ACCENTS = ['#4c5ef7', '#8b5cf6', '#0e9bb0', '#16a34a', '#ea580c', '#e11d63'];
 function Appearance() {
   const s = useStore();
   const m = s.meta;
@@ -317,8 +316,8 @@ function Appearance() {
         <Row title="Färgschema" desc="System följer datorns ljusa eller mörka läge (för skins som har båda)."><Select value={m.scheme} onChange={(v) => s.setLook({ scheme: v })} options={[['dark', 'Mörkt'], ['light', 'Ljust'], ['system', 'System']]} /></Row>
         <Row title="Accent" desc="Färgen för reglage, markering och länkar.">
           <div className="swatches">
-            <button className={`sw auto${!m.accent ? ' on' : ''}`} title="Skinets egen" onClick={() => s.setLook({ accent: null })} />
-            {ACCENTS.map((c) => <button key={c} className={`sw${m.accent === c ? ' on' : ''}`} style={{ background: c }} onClick={() => s.setLook({ accent: c })} />)}
+            <button className={`sw auto${!m.accent ? ' on' : ''}`} title="Skinets egen" aria-label="Skinets egen accentfärg" aria-pressed={!m.accent} onClick={() => s.setLook({ accent: null })} />
+            {ACCENTS.map(([c, name]) => <button key={c} title={name} aria-label={`Accentfärg: ${name}`} aria-pressed={m.accent === c} className={`sw${m.accent === c ? ' on' : ''}`} style={{ background: c }} onClick={() => s.setLook({ accent: c })} />)}
           </div>
         </Row>
         <Row title="Skin" desc="Byter hela utseendet på en gång."><Select value={m.skin} onChange={(v) => s.setSkin(v)} options={Object.entries(skins).map(([id, sk]) => [id, sk.name])} /></Row>
@@ -342,12 +341,12 @@ function Appearance() {
       <Group id="Bakgrund" title="Bakgrund">
         <Row title="Bakgrund" desc="Bilden, videon eller den animerade bakgrunden bakom canvasen." />
         <div className="wall-grid">
-          <button className={`wall-tile${m.wallpaper?.kind === 'none' || !m.wallpaper ? ' on' : ''}`} onClick={() => s.setLook({ wallpaper: { kind: 'none', value: '' } })}><div className="wt-prev plain" /><span>Ingen</span></button>
+          <button className={`wall-pick${m.wallpaper?.kind === 'none' || !m.wallpaper ? ' on' : ''}`} onClick={() => s.setLook({ wallpaper: { kind: 'none', value: '' } })}><div className="wt-prev plain" /><span>Ingen</span></button>
           {Object.entries(WALL_PRESETS).map(([id, w]) => (
-            <button key={id} className={`wall-tile${m.wallpaper?.kind === 'preset' && m.wallpaper.value === id ? ' on' : ''}`} onClick={() => s.setLook({ wallpaper: { kind: 'preset', value: id } })}><div className="wt-prev" style={{ background: w.css }} /><span>{w.name}</span></button>
+            <button key={id} className={`wall-pick${m.wallpaper?.kind === 'preset' && m.wallpaper.value === id ? ' on' : ''}`} onClick={() => s.setLook({ wallpaper: { kind: 'preset', value: id } })}><div className="wt-prev" style={{ background: w.css }} /><span>{w.name}</span></button>
           ))}
           {(m.myWalls || []).map((w) => (
-            <button key={w.rel} className={`wall-tile${m.wallpaper?.value === w.rel ? ' on' : ''}`} onClick={() => s.setLook({ wallpaper: { kind: w.video ? 'video' : 'image', value: w.rel } })}>
+            <button key={w.rel} className={`wall-pick${m.wallpaper?.value === w.rel ? ' on' : ''}`} onClick={() => s.setLook({ wallpaper: { kind: w.video ? 'video' : 'image', value: w.rel } })}>
               {w.video ? <video className="wt-prev" src={'vavfile://v/' + encodeURI(w.rel)} muted /> : <div className="wt-prev" style={{ backgroundImage: `url("vavfile://v/${encodeURI(w.rel)}")`, backgroundSize: 'cover' }} />}
               <span>{base(w.rel).replace(/^\d+-/, '')}</span>
             </button>

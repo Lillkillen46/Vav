@@ -6,11 +6,11 @@ import { base, ext, projectOf } from '../formats.js';
 
 // Vilka filer som syns i trädet och vad de heter
 const KINDS = {
-  '.canvas': { kind: 'canvas', label: 'CANVAS', Icon: I.canvas, order: 3 },
-  '.focus': { kind: 'focus', label: 'FOCUS', Icon: I.focus, order: 4 },
-  '.md': { kind: 'note', label: 'NOTE', Icon: I.note, order: 1 },
-  '.chat': { kind: 'chat', label: 'CHAT', Icon: I.chat, order: 0 },
-  '.html': { kind: 'card', label: 'HTML', Icon: I.card, order: 2 },
+  '.canvas': { kind: 'canvas', label: 'Canvas', Icon: I.canvas, order: 3 },
+  '.focus': { kind: 'focus', label: 'Fokus', Icon: I.focus, order: 4 },
+  '.md': { kind: 'note', label: 'Anteckning', Icon: I.note, order: 1 },
+  '.chat': { kind: 'chat', label: 'Chatt', Icon: I.chat, order: 0 },
+  '.html': { kind: 'card', label: 'Kort', Icon: I.card, order: 2 },
 };
 const hidden = (name) => name.startsWith('.') || name.endsWith('.data.json') || name === 'node_modules';
 

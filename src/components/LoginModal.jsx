@@ -62,7 +62,7 @@ export default function LoginModal({ id, onClose }) {
           <div className="lp-t">Logga in i fönstret som öppnades</div>
           <div className="lp-d">Ett inloggningsfönster för {p.name} öppnades bredvid Väv. Följ stegen där – webbläsaren öppnas när du ska logga in. Väv märker själv när du är klar.{id === 'claude' ? ' Kommer ingen fråga om inloggning: skriv /login i fönstret.' : ''}</div>
           <div className="lp-bar"><span /></div>
-          <button className="btn" style={{ marginTop: 10 }} onClick={() => window.vav.agents.loginExternal(id, p.name)}>Öppna fönstret igen</button>
+          <button className="btn lp-action" onClick={() => window.vav.agents.loginExternal(id, p.name)}>Öppna fönstret igen</button>
         </div>
       )}
       {phase === 'already' && (
@@ -70,7 +70,7 @@ export default function LoginModal({ id, onClose }) {
           <div className="lp-logo"><ProviderDot id={id} size={28} boxed /></div>
           <div className="lp-t">Du är redan inloggad ✓</div>
           <div className="lp-d">{p.name} är redo att användas i dina chattar. Vill du byta konto kan du logga in igen.</div>
-          <button className="btn" style={{ marginTop: 10 }} onClick={() => setForce(true)}>Byt konto</button>
+          <button className="btn lp-action" onClick={() => setForce(true)}>Byt konto</button>
         </div>
       )}
       {phase === 'done' && (

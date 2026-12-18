@@ -50,7 +50,7 @@ export function Modal({ title, onClose, children, width = 720, className = '' })
   useOutside(ref, onClose);
   return createPortal(
     <div className="modal-back">
-      <div ref={ref} className={`modal ${className}`} style={{ width }}>
+      <div ref={ref} role="dialog" aria-modal="true" aria-label={title} className={`modal ${className}`} style={{ width }}>
         {title && <div className="modal-title">{title}</div>}
         {children}
       </div>

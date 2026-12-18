@@ -12,23 +12,23 @@ const light = (t) => ({ mode: 'light', ...t });
 
 const PAPER = {
   chrome: '#f3f3f5', canvas: '#fafafb', raised: '#ffffff', overlay: '#ffffff', field: '#f1f1f4',
-  text: '#1b1c20', muted: '#5f6068', faint: '#9798a0', accent: '#3d4ef2', accentText: '#3343d6', onAccent: '#ffffff',
+  text: '#1b1c20', muted: '#52535b', faint: '#696a72', accent: '#3d4ef2', accentText: '#3343d6', onAccent: '#ffffff',
   line: '#e3e3e8', lineStrong: '#d3d3da', hover: 'rgb(0 0 0 / 0.05)', danger: '#d93a4a', success: '#2f9e64', warning: '#c77d1a', grid: '#dcdce2',
 };
 
 export const BUILTIN_SKINS = {
   standard: dark({
     name: 'Klassisk', tokens: {
-      chrome: '#141518', canvas: '#191a1f', raised: '#191a1f', overlay: '#232429', field: '#24252a',
-      text: '#e7e7ea', muted: '#a1a2a8', faint: '#6a6b72', accent: '#3d4ef2', accentText: '#8e98ff', onAccent: '#ffffff',
-      line: '#2a2b31', lineStrong: '#35363d', hover: 'rgb(255 255 255 / 0.06)', danger: '#ef5b67', success: '#4cc38a', warning: '#e6a845', grid: '#2b2c33',
+      chrome: '#131418', canvas: '#17181d', raised: '#1f2026', overlay: '#282930', field: '#1a1b20',
+      text: '#e7e7ea', muted: '#b0b1b9', faint: '#92939c', accent: '#3d4ef2', accentText: '#8e98ff', onAccent: '#ffffff',
+      line: '#2b2c33', lineStrong: '#3a3b44', hover: 'rgb(255 255 255 / 0.06)', danger: '#ef5b67', success: '#4cc38a', warning: '#e6a845', grid: '#2b2c33',
     },
     light: PAPER, description: 'Som Väv kommer – mörk eller ljus',
   }),
   midnatt: dark({
     name: 'Midnatt', tokens: {
       chrome: '#0b0e1c', canvas: '#0f1326', raised: '#151a33', overlay: '#191f3d', field: '#10142a',
-      text: '#e6e9ff', muted: '#9aa3c7', faint: '#646d94', accent: '#7c6cff', accentText: '#a99dff', onAccent: '#ffffff',
+      text: '#e6e9ff', muted: '#a6aed0', faint: '#858fb8', accent: '#6a59f5', accentText: '#a99dff', onAccent: '#ffffff',
       line: '#232a4d', lineStrong: '#323b66', hover: 'rgb(124 108 255 / 0.12)', danger: '#ff6b81', success: '#5be3a8', warning: '#ffb35c', grid: '#252c52',
     },
     wallpaper: 'radial-gradient(1200px 700px at 80% -10%, rgb(124 108 255 / 0.18), transparent 60%), radial-gradient(900px 600px at 0% 110%, rgb(56 189 248 / 0.10), transparent 60%)',
@@ -36,7 +36,7 @@ export const BUILTIN_SKINS = {
   grafit: dark({
     name: 'Grafit (grå Apple-känsla)', tokens: {
       chrome: '#1c1c1e', canvas: '#232325', raised: '#2c2c2e', overlay: '#323234', field: '#1f1f21',
-      text: '#f2f2f7', muted: '#aeaeb2', faint: '#7c7c80', accent: '#8e8e93', accentText: '#d1d1d6', onAccent: '#ffffff',
+      text: '#f2f2f7', muted: '#bdbdc2', faint: '#a0a0a5', accent: '#8e8e93', accentText: '#d1d1d6', onAccent: '#1c1c1e',
       line: '#38383a', lineStrong: '#48484a', hover: 'rgb(255 255 255 / 0.07)', danger: '#ff453a', success: '#32d74b', warning: '#ffd60a', grid: '#3a3a3c',
     },
     wallpaper: 'linear-gradient(180deg, rgb(255 255 255 / 0.03), transparent 40%)', blur: true,
@@ -44,7 +44,7 @@ export const BUILTIN_SKINS = {
   papper: light({
     name: 'Papper', tokens: {
       chrome: '#f4f4f2', canvas: '#fbfbfa', raised: '#ffffff', overlay: '#ffffff', field: '#ffffff',
-      text: '#1d1d1f', muted: '#6e6e73', faint: '#9a9aa0', accent: '#5b5bd6', accentText: '#4747c2', onAccent: '#ffffff',
+      text: '#1d1d1f', muted: '#55555b', faint: '#6b6b71', accent: '#5b5bd6', accentText: '#4747c2', onAccent: '#ffffff',
       line: '#e4e4e2', lineStrong: '#d2d2cf', hover: 'rgb(0 0 0 / 0.05)', danger: '#d93a4a', success: '#2f9e64', warning: '#c77d1a', grid: '#e3e3e0',
     },
   }),
@@ -99,6 +99,29 @@ export const BUILTIN_SKINS = {
   }),
 };
 
+// ---------- Kontrast (WCAG) ----------
+// "#abc", "abc", "#aabbcc" och "#aabbccdd" (alfa ignoreras) -> [r, g, b], annars null
+function parseHex(hex) {
+  const m = /^#?([0-9a-f]{3}|[0-9a-f]{6}|[0-9a-f]{8})$/i.exec(String(hex ?? '').trim());
+  if (!m) return null;
+  const h = m[1].length === 3 ? [...m[1]].map((c) => c + c).join('') : m[1];
+  return [0, 2, 4].map((i) => parseInt(h.slice(i, i + 2), 16));
+}
+const luminance = (rgb) => {
+  const [r, g, b] = rgb.map((v) => { const c = v / 255; return c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4; });
+  return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+};
+const WHITE = [255, 255, 255];
+// Kontrasten mellan två färger, 1–21. En ogiltig färg räknas som vit.
+export function contrast(hexA, hexB) {
+  const [hi, lo] = [luminance(parseHex(hexA) || WHITE), luminance(parseHex(hexB) || WHITE)].sort((a, b) => b - a);
+  return (hi + 0.05) / (lo + 0.05);
+}
+// Läsbar textfärg ovanpå en accentfärg
+export function onAccentFor(hex) {
+  return !parseHex(hex) || contrast(hex, '#ffffff') >= 4 ? '#ffffff' : '#14151a';
+}
+
 const cssName = (k) => '--k-' + k.replace(/[A-Z]/g, (c) => '-' + c.toLowerCase());
 
 export function applySkin(skin, { cardAlpha = 1 } = {}) {
@@ -125,6 +148,9 @@ export function validateSkin(obj) {
   const wallpaper = typeof obj.wallpaper === 'string' && obj.wallpaper.length < 600 && !/url\(|[;{}]/i.test(obj.wallpaper) ? obj.wallpaper : '';
   return { name: String(obj.name || 'Eget skin').slice(0, 40), mode: obj.mode === 'light' ? 'light' : 'dark', tokens, wallpaper, blur: !!obj.blur };
 }
+
+// Accentfärgerna man kan välja i Inställningar
+export const ACCENTS = [['#4c5ef7', 'Blå'], ['#8b5cf6', 'Lila'], ['#0e9bb0', 'Turkos'], ['#16a34a', 'Grön'], ['#ea580c', 'Orange'], ['#e11d63', 'Rosa']];
 
 // Förinställda bakgrunder (rena CSS, inga bilder behövs)
 export const WALL_PRESETS = {

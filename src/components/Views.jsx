@@ -6,7 +6,7 @@ import ChatPanel, { StatusPill } from './ChatPanel.jsx';
 import { CardFrame, NoteMarkdown } from './Nodes.jsx';
 import { I, ProviderDot } from './Icons.jsx';
 import { Popover, MenuItem, prompt2 } from './ui.jsx';
-import { base, ext, projectOf } from '../formats.js';
+import { base, ext, lastReply, projectOf } from '../formats.js';
 
 const TAB_ICON = { home: I.home, canvas: I.canvas, focus: I.focus, note: I.note, chat: I.chat, card: I.card, web: I.web };
 const tabTitle = (t, chats) => (t.kind === 'home' ? 'Cockpit' : t.kind === 'chat' ? chats[t.path]?.title || base(t.path) : t.kind === 'web' ? (t.title || t.url || '').replace(/^https?:\/\//, '').slice(0, 28) : base(t.path));
@@ -58,7 +58,7 @@ export function TabBar() {
             <span className="tab-name">{tabTitle(t, chats)}</span>
             {n != null && <span className="tab-count">{n}</span>}
             {working && <span className="spin small" />}
-            {t.kind !== 'home' && <button className="tab-x" onClick={(e) => { e.stopPropagation(); closeTab(t.path); }}><I.x size={11} /></button>}
+            {t.kind !== 'home' && <button className="tab-x" aria-label="Stäng fliken" onClick={(e) => { e.stopPropagation(); closeTab(t.path); }}><I.x size={11} /></button>}
           </div>
         );
       })}
@@ -88,12 +88,29 @@ export function WebTab({ tab }) {
   return (
     <div className="doc-view">
       <div className="doc-bar">
-        <button className="icon-btn" onClick={() => wv.current?.goBack()}><I.back /></button>
-        <button className="icon-btn" onClick={() => wv.current?.reload()}><I.reload /></button>
+        <button className="icon-btn" aria-label="Tillbaka" onClick={() => wv.current?.goBack()}><I.back /></button>
+        <button className="icon-btn" aria-label="Ladda om" onClick={() => wv.current?.reload()}><I.reload /></button>
         <input className="url" value={url} onChange={(e) => setUrl(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && go()} />
         <button className="icon-btn" title="Öppna i webbläsaren" onClick={() => window.vav.openExternal(url)}><I.expand /></button>
       </div>
       <webview ref={wv} src={tab.url} class="webview" partition="persist:vav-web" />
+    </div>
+  );
+}
+
+// ---------------- Chattkort (Cockpit och Fokus → Vägg) ----------------
+function ChatTile({ path, chat, showProject = false, onOpen }) {
+  const onKeyDown = (e) => {
+    // Bara när själva kortet har fokus – inte en knapp inuti det
+    if (e.target !== e.currentTarget || (e.key !== 'Enter' && e.key !== ' ')) return;
+    e.preventDefault(); // mellanslag ska inte scrolla sidan
+    if (!e.repeat) onOpen();
+  };
+  return (
+    <div className={`wall-tile${chat.status === 'working' ? ' is-working' : ''}`} role="button" tabIndex={0} onClick={onOpen} onKeyDown={onKeyDown}>
+      <div className="wt-head"><ProviderDot id={chat.provider} /><b>{chat.title || base(path)}</b><div className="grow" /><StatusPill chat={chat} /></div>
+      {showProject && <div className="wt-proj">{projectOf(path)}</div>}
+      <div className="wt-body">{lastReply(chat) || 'Inget svar än'}</div>
     </div>
   );
 }
@@ -106,38 +123,40 @@ export function HomeView() {
   const setUi = useStore((s) => s.setUi);
   const providers = useStore((s) => s.providers);
   const list = Object.entries(chats).sort((a, b) => (b[1].status === 'working') - (a[1].status === 'working') || (b[1].finishedAt || b[1].created || 0) - (a[1].finishedAt || a[1].created || 0));
-  const working = list.filter(([, c]) => c.status === 'working').length;
+  const working = list.filter(([, c]) => c.status === 'working');
+  const recent = list.filter(([, c]) => c.status !== 'working');
   const ready = providers.filter((p) => p.ready);
+  const more = providers.filter((p) => !p.ready && !p.id.startsWith('custom')).length;
+  const newCanvas = useStore((s) => s.newCanvas);
+  const firstProject = useStore((s) => s.projectDirs()[0]);
   const open = (p) => {
     const cp = Object.keys(canvases).find((k) => canvases[k].nodes.some((n) => n.data?.file === p));
     if (cp) { openTab({ kind: 'canvas', path: cp }); setUi({ focusOn: { canvas: cp, file: p, t: Date.now() } }); } else openTab({ kind: 'chat', path: p });
   };
+  const tiles = (items) => <div className="wall">{items.map(([p, c]) => <ChatTile key={p} path={p} chat={c} showProject onOpen={() => open(p)} />)}</div>;
   return (
     <div className="home-view nowheel">
       <div className="home-head">
         <h1>Cockpit</h1>
         <div className="home-stats">
-          <span><b>{working}</b> jobbar</span><span><b>{list.length}</b> chattar</span><span><b>{ready.length}</b> AI redo</span>
+          <span><b>{working.length}</b> jobbar</span><span><b>{list.length}</b> chattar</span><span><b>{ready.length}</b> AI redo</span>
         </div>
       </div>
       <div className="home-providers">
-        {providers.map((p) => (
-          <span key={p.id} className={`prov-chip${p.ready ? ' ok' : ''}`} title={p.ready ? p.note : p.reason}><ProviderDot id={p.id} size={12} />{p.name}</span>
+        {ready.map((p) => (
+          <span key={p.id} className="prov-chip" title={p.note}><ProviderDot id={p.id} size={12} />{p.name}</span>
         ))}
+        {more > 0 && <button className="btn small" onClick={() => setUi({ settings: 'ai' })}><I.plus size={12} />Anslut fler ({more})</button>}
       </div>
-      <div className="wall">
-        {list.map(([p, c]) => {
-          const lastA = [...c.messages].reverse().find((m) => m.role === 'assistant');
-          return (
-            <div key={p} className={`wall-tile${c.status === 'working' ? ' is-working' : ''}`} onClick={() => open(p)}>
-              <div className="wt-head"><ProviderDot id={c.provider} /><b>{c.title}</b><div className="grow" /><StatusPill chat={c} /></div>
-              <div className="wt-proj">{projectOf(p)}</div>
-              <div className="wt-body">{(lastA?.text || lastA?.error || 'Inget svar än').slice(-400)}</div>
-            </div>
-          );
-        })}
-        {!list.length && <div className="center-msg">Inga chattar än. Öppna en canvas och lägg till en chatt.</div>}
-      </div>
+      {working.length > 0 && <section className="home-sec"><h2>Jobbar nu</h2>{tiles(working)}</section>}
+      {recent.length > 0 && <section className="home-sec"><h2>Senaste</h2>{tiles(recent)}</section>}
+      {!list.length && (
+        <div className="home-empty">
+          <b>Inga chattar än</b>
+          <span>Öppna en canvas och lägg till en chatt, så dyker den upp här.</span>
+          {firstProject && <button className="btn primary" onClick={() => newCanvas(firstProject)}><I.plus size={14} />Ny canvas</button>}
+        </div>
+      )}
     </div>
   );
 }
@@ -195,16 +214,7 @@ export function FocusView({ path }) {
       {f.layout === 'strip' && <div className="focus-strip nowheel">{items.map((p) => <div key={p} className="strip-col"><Cell p={p} /></div>)}</div>}
       {f.layout === 'wall' && (
         <div className="wall pad">
-          {items.map((p) => {
-            const c = chats[p];
-            const lastA = [...c.messages].reverse().find((m) => m.role === 'assistant');
-            return (
-              <div key={p} className={`wall-tile${c.status === 'working' ? ' is-working' : ''}`} onClick={() => { setFocus(path, { layout: 'stage' }); setStage(items.indexOf(p)); }}>
-                <div className="wt-head"><ProviderDot id={c.provider} /><b>{c.title}</b><div className="grow" /><StatusPill chat={c} /></div>
-                <div className="wt-body">{(lastA?.text || lastA?.error || '…').slice(-500)}</div>
-              </div>
-            );
-          })}
+          {items.map((p, i) => <ChatTile key={p} path={p} chat={chats[p]} onOpen={() => { setFocus(path, { layout: 'stage' }); setStage(i); }} />)}
         </div>
       )}
     </div>
@@ -220,8 +230,6 @@ export function NoteView({ path }) {
   return (
     <div className="doc-view">
       <div className="doc-bar crumbs-bar static">
-        <button className="icon-btn small"><I.arrowLeft size={14} /></button>
-        <button className="icon-btn small dim"><I.arrowRight size={14} /></button>
         <span className="crumb">{path.split('/').slice(0, -1).join(' / ')}</span><span className="crumb-sep">/</span><b>{base(path)}</b><span className="faint" style={{ marginLeft: 10 }}>{words} ord</span>
         <div className="grow" />
         <div className="seg"><button className={!preview ? 'on' : ''} onClick={() => setPreview(false)}>Skriv</button><button className={preview ? 'on' : ''} onClick={() => setPreview(true)}>Läs</button></div>
@@ -241,7 +249,7 @@ export function CardTab({ path }) {
   const [k, setK] = useState(0);
   return (
     <div className="doc-view">
-      <div className="doc-bar"><I.card /><b>{base(path)}</b><div className="grow" /><button className="icon-btn" onClick={() => setK(k + 1)}><I.reload /></button></div>
+      <div className="doc-bar"><I.card /><b>{base(path)}</b><div className="grow" /><button className="icon-btn" aria-label="Ladda om" onClick={() => setK(k + 1)}><I.reload /></button></div>
       <div className="card-tab-body"><CardFrame file={path} reloadKey={k} /></div>
     </div>
   );

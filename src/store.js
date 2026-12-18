@@ -4,7 +4,7 @@ import {
   uid, ext, base, dir, projectOf, safeName, canvasFromFile, canvasToFile, newChat, chatFromFile, chatToFile,
   focusFromFile, focusToFile, extractBlocks, splitOptions,
 } from './formats.js';
-import { BUILTIN_SKINS, applySkin, validateSkin } from './skins.js';
+import { BUILTIN_SKINS, applySkin, onAccentFor, validateSkin } from './skins.js';
 import { ASSISTANT_SYSTEM } from './assistant.js';
 
 const api = window.vav;
@@ -136,6 +136,7 @@ export const useStore = create((set, get) => ({
     const r = document.documentElement;
     if (meta.accent) {
       r.style.setProperty('--k-accent', meta.accent);
+      r.style.setProperty('--k-on-accent', onAccentFor(meta.accent));
       r.style.setProperty('--k-accent-text', `color-mix(in srgb, ${meta.accent} 70%, ${skin.mode === 'light' ? '#000' : '#fff'})`);
     }
     r.style.setProperty('--ui-zoom', String(meta.uiScale || 1));
