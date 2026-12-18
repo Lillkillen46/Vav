@@ -207,7 +207,7 @@ function Providers() {
             <input className="field grow" type="password" placeholder={cfg.keys[p.id] ? '•••••• sparad' : 'Klistra in nyckel'} value={key} onChange={(e) => setKey(e.target.value)} />
             <button className="sbtn" onClick={() => saveKey(p.id, key)}>Spara</button>
             {cfg.keys[p.id] && <button className="sbtn" onClick={() => saveKey(p.id, '')}>Ta bort</button>}
-            {p.keyUrl && <button className="sbtn" onClick={() => window.vav.openExternal(p.keyUrl)}>Skaffa gratis nyckel</button>}
+            {p.keyUrl && <button className="sbtn" onClick={() => window.vav.openExternal(p.keyUrl)}>{p.id === 'poe' ? 'Hämta nyckel' : 'Skaffa gratis nyckel'}</button>}
           </div>
         </div>
       )}

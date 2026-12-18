@@ -183,7 +183,7 @@ ipcMain.handle('providers:list', () => {
       else { ready = !!P.findExecutable(p.cmd, A.agentEnv()) || A.canInstall(p.id); reason = ready ? '' : 'Logga in under Inställningar → Leverantörer'; }
     } else if (!p.keyless && !p.fixedKey) {
       if (p.id === 'customhttp') { ready = !!s.customHttp?.baseUrl; reason = ready ? '' : 'Ställ in URL i Inställningar'; }
-      else { ready = !!s.keys?.[p.id]; reason = ready ? '' : 'Lägg in en gratis nyckel i Inställningar'; }
+      else { ready = !!s.keys?.[p.id]; reason = ready ? '' : (p.id === 'poe' ? 'Inte ansluten – klistra in din Poe-nyckel' : 'Inte ansluten – klistra in en gratis nyckel'); }
     }
     const loggedIn = p.kind === 'cli' && p.id !== 'customcli' ? A.loggedIn(p.id) : null;
     return { id: p.id, name: p.name, kind: p.kind, group: p.group, groupName: P.GROUPS[p.group], models: p.models, note: p.note || '', keyUrl: p.keyUrl || '', fileAccess: !!p.fileAccess, resume: !!p.resume, ready, reason, loggedIn };

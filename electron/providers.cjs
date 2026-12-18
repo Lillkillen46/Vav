@@ -78,6 +78,13 @@ const PROVIDERS = [
     freeFilter: ':free', keyUrl: 'https://openrouter.ai/keys', note: 'Gratismodeller slutar på :free.',
   },
   {
+    // Poe: en nyckel till Claude, GPT, Gemini, Grok m.fl. – drar poäng från din Poe-prenumeration
+    id: 'poe', name: 'Poe', kind: 'http', group: 'key',
+    baseUrl: 'https://api.poe.com/v1', keyUrl: 'https://poe.com/api_key',
+    models: ['Claude-Sonnet-4.6', 'GPT-5', 'Gemini-2.5-Pro', 'Grok-4', 'Claude-Opus-4.1'],
+    note: 'Använder poängen i din Poe-prenumeration. Nyckeln finns på poe.com/api_key.',
+  },
+  {
     id: 'groq', name: 'Groq', kind: 'http', group: 'key',
     baseUrl: 'https://api.groq.com/openai/v1', models: ['llama-3.3-70b-versatile'],
     keyUrl: 'https://console.groq.com/keys', note: 'Gratisnivå med snabba modeller.',

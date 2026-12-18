@@ -74,15 +74,16 @@ import opencode from '@lobehub/icons-static-svg/icons/opencode.svg?raw';
 import pollinations from '@lobehub/icons-static-svg/icons/pollinations.svg?raw';
 import ollama from '@lobehub/icons-static-svg/icons/ollama.svg?raw';
 import openrouter from '@lobehub/icons-static-svg/icons/openrouter.svg?raw';
+import poe from '@lobehub/icons-static-svg/icons/poe-color.svg?raw';
 import groq from '@lobehub/icons-static-svg/icons/groq.svg?raw';
 import aistudio from '@lobehub/icons-static-svg/icons/aistudio.svg?raw';
 
-const LOGOS = { claude, codex, gemini, copilot, cursor, qwen, opencode, pollinations, ollama, openrouter, groq, googleai: aistudio };
+const LOGOS = { claude, codex, gemini, copilot, cursor, qwen, opencode, pollinations, ollama, openrouter, groq, poe, googleai: aistudio };
 const strip = (svg) => svg.replace(/<title>.*?<\/title>/, '').replace(/ style="[^"]*"/, '');
 const CLEAN = Object.fromEntries(Object.entries(LOGOS).map(([k, v]) => [k, strip(v)]));
 
 // Färgton per AI – används för den svaga toningen av chattkorten
-export const HUES = { claude: 18, codex: 160, gemini: 215, copilot: 265, cursor: 0, qwen: 255, opencode: 190, customcli: 40, pollinations: 150, llm7: 95, ollama: 30, openrouter: 245, groq: 15, googleai: 200, customhttp: 50 };
+export const HUES = { claude: 18, codex: 160, gemini: 215, copilot: 265, cursor: 0, qwen: 255, opencode: 190, customcli: 40, pollinations: 150, llm7: 95, ollama: 30, openrouter: 245, poe: 270, groq: 15, googleai: 200, customhttp: 50 };
 
 export function ProviderDot({ id, size = 14, boxed = false }) {
   const svg = CLEAN[id];
