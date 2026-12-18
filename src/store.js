@@ -615,6 +615,7 @@ export const useStore = create((set, get) => ({
     if (ev.type === 'text') { last.text = (last.text || '') + ev.value; }
     else if (ev.type === 'tool') { last.tools = [...(last.tools || []), ev.value]; }
     else if (ev.type === 'session') { if (chat.sessionId !== ev.value) get().setChat(p, { sessionId: ev.value }); return; }
+    else if (ev.type === 'model') { if (chat.model !== ev.value) get().setChat(p, { model: ev.value }); return; }
     else if (ev.type === 'error') { last.error = (last.error ? last.error + '\n' : '') + ev.value; }
     else if (ev.type === 'status') { last.status = ev.value; }
     else if (ev.type === 'login') { last.needsLogin = ev.value; }

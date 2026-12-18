@@ -59,7 +59,8 @@ const PROVIDERS = [
   {
     id: 'llm7', name: 'LLM7', kind: 'http', group: 'free', keyless: true,
     baseUrl: 'https://api.llm7.io/v1', fixedKey: 'unused',
-    models: ['gpt-4o-mini', 'mistral-small', 'deepseek-r1'],
+    // Gratismodellerna (de som inte kräver betalning hos LLM7). Listan hämtas också live från LLM7.
+    models: ['gpt-oss:20b', 'gemma4:31b', 'mistral-Nemo-Instruct-2407', 'gpt-oss:120b', 'minimax-m3', 'kimi-k2.7-code'],
     note: 'Ingen nyckel. Delad gratiskvot.',
   },
 

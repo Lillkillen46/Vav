@@ -204,7 +204,9 @@ ipcMain.handle('providers:models', async (_e, id) => {
     const key = p.fixedKey || getKey(p.id);
     const r = await fetch(base.replace(/\/$/, '') + '/models', { headers: key ? { Authorization: `Bearer ${key}` } : {}, signal: AbortSignal.timeout(8000) });
     const j = await r.json();
-    let list = (j.data || j.models || []).map((m) => m.id || m.name).filter(Boolean);
+    let raw = j.data || j.models || [];
+    if (p.id === 'llm7') raw = raw.filter((m) => m.usage_based_only === false && !/image|video|whisper|voxtral|flux/i.test(m.id || ''));
+    let list = raw.map((m) => m.id || m.name).filter(Boolean);
     if (p.freeFilter) list = list.filter((m) => m.endsWith(p.freeFilter));
     return list.length ? list.sort() : p.models;
   } catch {
@@ -309,10 +311,21 @@ async function runHttp(p, opts) {
   if (key) headers.Authorization = `Bearer ${key}`;
   if (p.id === 'openrouter') { headers['HTTP-Referer'] = 'https://github.com/Lillkillen46/vav'; headers['X-Title'] = 'Väv'; }
   try {
-    const res = await fetch(url, {
-      method: 'POST', headers, signal: ctrl.signal,
-      body: JSON.stringify({ model: opts.model || p.models[0], messages, stream: true }),
-    });
+    // Är modellen inte tillgänglig just nu provar Väv själv nästa gratismodell (och sparar den i chatten)
+    const tried = [];
+    let model = opts.model || p.models[0];
+    let res;
+    for (;;) {
+      tried.push(model);
+      res = await fetch(url, { method: 'POST', headers, signal: ctrl.signal, body: JSON.stringify({ model, messages, stream: true }) });
+      if (res.ok || ![400, 402, 403, 404].includes(res.status) || tried.length >= 4) break;
+      const body = await res.clone().text().catch(() => '');
+      if (!/model/i.test(body)) break;
+      const next = p.models.find((m) => !tried.includes(m));
+      if (!next) break;
+      model = next;
+    }
+    if (res.ok && model !== (opts.model || p.models[0])) emit({ type: 'model', value: model });
     if (!res.ok) {
       const t = await res.text().catch(() => '');
       let why = '';
