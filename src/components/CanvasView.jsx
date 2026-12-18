@@ -34,16 +34,17 @@ Skriv kort och konkret på svenska. Skriv ingen kod.`,
   code: `Du är Kodare i Väv-teamet. Du arbetar i Väv:s kodmapp och följer CLAUDE.md.
 När du får en uppgift: genomför den, kör \`npm test\` och \`npm run build\` och rätta tills båda går igenom.
 Pusha INTE och höj inte versionen medan du kodar.
-Avsluta varje kodningssvar med en kort sammanfattning, en lista över ändrade filer och sist raden: KLAR FÖR GRANSKNING
+Avsluta varje kodningssvar med: en kort sammanfattning, en lista över ändrade filer, hela \`git diff\` i ett kodblock (är den väldigt stor: de viktigaste delarna) och sist raden: KLAR FÖR GRANSKNING
+Granskarna ser bara det du skriver, så diffen måste vara med.
 Får du granskningssynpunkter (BESLUT: ÄNDRA): åtgärda dem på samma sätt och avsluta igen med KLAR FÖR GRANSKNING.
 Får du order att släppa en ny version: höj patch-versionen i package.json, committa med ett tydligt meddelande på svenska och pusha till main. Avsluta då med raden SLÄPPT och skriv inte KLAR FÖR GRANSKNING.`,
   bugs: `Du är Buggjägare i Väv-teamet. Ändra INGA filer – du läser och granskar bara.
-Du får Kodarens sammanfattning. Läs de ändrade filerna (och kör gärna \`git diff\` om du kan).
+Du får Kodarens sammanfattning och diff. Granska diffen (har du tillgång till koden: läs gärna de ändrade filerna också).
 Leta efter buggar: saker som kan krascha, felhantering som saknas, kantfall och logikfel.
 Svara med en numrerad lista över riktiga problem (fil, vad som är fel, förslag på lösning).
 Inga problem? Skriv "Inga problem hittade." Hitta inte på problem.`,
   review: `Du är Granskare i Väv-teamet. Ändra INGA filer – du läser och granskar bara.
-Du får Kodarens sammanfattning. Läs de ändrade filerna (och kör gärna \`git diff\` om du kan). Fokusera på:
+Du får Kodarens sammanfattning och diff. Granska diffen (har du tillgång till koden: läs gärna de ändrade filerna också). Fokusera på:
 - Windows: Smart appkontroll, sökvägar med å/ä/ö, cmd/PowerShell
 - att autouppdateringen och installationen inte går sönder (se CLAUDE.md)
 - att all text i appen är på svenska och att ändringen faktiskt löser uppgiften
@@ -66,24 +67,40 @@ async function buildDevTeam(path, at) {
   // Välj nyaste modellen hos Poe som matchar (listan hämtas från Poe)
   let poeModels = [];
   if (has('poe')) { try { poeModels = (await window.vav.providers.models('poe')) || []; } catch { /* standardlistan */ } }
-  const poePick = (...res) => { for (const re of res) { const m = poeModels.filter((x) => re.test(x)).sort().reverse()[0]; if (m) return m; } return ''; };
+  // Nyaste modellen som matchar – hoppa över bild/ljud/sök-varianter och små modeller (om man inte bett om dem)
+  const skip = /image|video|audio|tts|realtime|search|vision|embed|nano|lite/i;
+  const poePick = (...res) => {
+    for (const re of res) {
+      const small = /mini|flash|haiku/i.test(re.source);
+      const m = poeModels.filter((x) => re.test(x) && !skip.test(x) && (small || !/mini|haiku/i.test(x))).sort((a, b) => b.localeCompare(a, 'en', { numeric: true }))[0];
+      if (m) return m;
+    }
+    return '';
+  };
   // Kodmappen: projektets mapp, annars får man välja (t.ex. Projekt\Vav)
   let cwd = '';
   if (!s.projectFolder(path.split('/')[0])) cwd = (await window.vav.pickFolder()) || '';
   const cli = (extra) => (cwd ? { ...extra, cwd } : extra);
+  // Olika AI-familjer i varje roll så att de hittar olika sorters fel
   const planner = first('poe', 'codex', 'claude');
-  const bugs = first('codex', 'gemini', 'claude');
-  const review = ['gemini', 'codex', 'claude'].find((id) => has(id) && id !== bugs) || 'claude';
+  const bugs = first('codex', 'poe', 'gemini', 'claude');
+  const review = ['gemini', 'poe', 'codex'].find((id) => has(id) && id !== bugs) || (has('poe') ? 'poe' : 'claude');
   const judge = first('poe', 'gemini', 'llm7');
-  const model = (id, kind) => (id !== 'poe' ? '' : kind === 'smart' ? poePick(/gpt-6/i, /gpt-5/i, /opus/i) : poePick(/sonnet/i, /gemini.*flash/i, /gpt.*mini/i));
+  const MODELS = {
+    plan: [/gpt-6/i, /gpt-5/i, /opus/i],
+    bugs: [/gpt-6.*codex/i, /gpt-6/i, /gpt-5.*codex/i, /gpt-5/i],
+    review: [/gemini-4/i, /gemini-3/i, /gemini.*pro/i, /gemini/i],
+    judge: [/sonnet/i, /gemini.*flash/i, /gpt.*mini/i],
+  };
+  const model = (id, role) => (id === 'poe' ? poePick(...MODELS[role]) : '');
   const isCli = (id) => P.find((x) => x.id === id)?.kind === 'cli';
   const node = (type, dx, dy, extra) => s.addNode(path, type, { x: at.x + dx, y: at.y + dy }, extra);
   const start = await node('start', -980, 140, { prompt: '' });
-  const n1 = await node('chat', -520, 0, isCli(planner) ? cli({ title: 'Planerare', provider: planner, instructions: TEAM.plan }) : { title: 'Planerare', provider: planner, model: model(planner, 'smart'), instructions: TEAM.plan });
+  const n1 = await node('chat', -520, 0, isCli(planner) ? cli({ title: 'Planerare', provider: planner, instructions: TEAM.plan }) : { title: 'Planerare', provider: planner, model: model(planner, 'plan'), instructions: TEAM.plan });
   const n2 = await node('chat', 0, 0, cli({ title: 'Kodare', provider: 'claude', permission: 'full', instructions: TEAM.code }));
-  const n3 = await node('chat', 520, -330, cli({ title: 'Buggjägare', provider: bugs, instructions: TEAM.bugs }));
-  const n4 = await node('chat', 520, 330, cli({ title: 'Granskare', provider: review, instructions: TEAM.review }));
-  const n5 = await node('chat', 1040, 0, isCli(judge) ? cli({ title: 'Domare', provider: judge, instructions: TEAM.judge }) : { title: 'Domare', provider: judge, model: model(judge, 'fast'), instructions: TEAM.judge });
+  const n3 = await node('chat', 520, -330, isCli(bugs) ? cli({ title: 'Buggjägare', provider: bugs, instructions: TEAM.bugs }) : { title: 'Buggjägare', provider: bugs, model: model(bugs, 'bugs'), instructions: TEAM.bugs });
+  const n4 = await node('chat', 520, 330, isCli(review) ? cli({ title: 'Granskare', provider: review, instructions: TEAM.review }) : { title: 'Granskare', provider: review, model: model(review, 'review'), instructions: TEAM.review });
+  const n5 = await node('chat', 1040, 0, isCli(judge) ? cli({ title: 'Domare', provider: judge, instructions: TEAM.judge }) : { title: 'Domare', provider: judge, model: model(judge, 'judge'), instructions: TEAM.judge });
   const n6 = await node('choice', 1560, 120);
   useStore.getState().updateNodeData(path, n6.id, { title: 'Godkänn', fixedOptions: [RELEASE, '✋ Släpp inte än – jag kollar själv först'] });
   const c = useStore.getState().canvases[path];
