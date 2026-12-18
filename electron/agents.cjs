@@ -35,9 +35,42 @@ const LOGGED_IN = {
   gemini: () => exists(path.join(home, '.gemini', 'oauth_creds.json')) || !!process.env.GEMINI_API_KEY,
   qwen: () => exists(path.join(home, '.qwen', 'oauth_creds.json')),
   opencode: () => exists(path.join(home, '.local', 'share', 'opencode', 'auth.json')),
-  copilot: () => exists(path.join(home, '.copilot', 'config.json')) || !!(process.env.GH_TOKEN || process.env.GITHUB_TOKEN || process.env.COPILOT_GITHUB_TOKEN),
+  copilot: () => {
+    if (process.env.GH_TOKEN || process.env.GITHUB_TOKEN || process.env.COPILOT_GITHUB_TOKEN) return true;
+    try { const c = JSON.parse(fs.readFileSync(path.join(home, '.copilot', 'config.json'), 'utf8')); return !!(c.last_logged_in_user || (c.logged_in_users && c.logged_in_users.length)); } catch { return false; }
+  },
   cursor: () => exists(path.join(home, '.cursor', 'cli-config.json')) || null,
 };
+
+// Smart appkontroll (Windows 11) stoppar osignerade inbyggda moduler – bl.a. den som driver terminaler i Väv.
+// Är den på öppnas inloggningen i Windows egen terminal i stället.
+let sacCache;
+function sacOn() {
+  if (process.platform !== 'win32') return false;
+  if (sacCache !== undefined) return sacCache;
+  try {
+    const out = require('child_process').execFileSync('reg', ['query', 'HKLM\\SYSTEM\\CurrentControlSet\\Control\\CI\\Policy', '/v', 'VerifiedAndReputablePolicyState'], { encoding: 'utf8', timeout: 4000, windowsHide: true });
+    sacCache = /VerifiedAndReputablePolicyState\s+REG_DWORD\s+0x([0-9a-f]+)/i.test(out) && parseInt(RegExp.$1, 16) === 1;
+  } catch { sacCache = false; }
+  return sacCache;
+}
+const loginMode = () => (process.platform === 'win32' && sacOn() ? 'external' : 'inline');
+
+// Öppnar inloggningen i ett eget Windows-konsolfönster (Microsofts egen, signerade terminal)
+function loginExternal(id, name) {
+  const cmd = LOGIN[id];
+  if (!cmd) return { ok: false, error: 'Okänd agent' };
+  const title = `Väv – logga in på ${name || id}`;
+  try {
+    if (process.platform === 'win32') {
+      const line = `"start "${title}" /d "${home}" cmd /d /k "${cmd} & echo. & echo Klart! Stäng det här fönstret och gå tillbaka till Väv.""`;
+      spawn('cmd.exe', ['/d', '/s', '/c', line], { env: agentEnv(), detached: true, stdio: 'ignore', windowsHide: true, windowsVerbatimArguments: true }).unref();
+    } else {
+      return { ok: false, error: 'Används bara på Windows' };
+    }
+    return { ok: true };
+  } catch (err) { return { ok: false, error: err.message }; }
+}
 
 const agentsDir = () => path.join(app.getPath('userData'), 'agents');
 const binDir = () => path.join(agentsDir(), 'node_modules', '.bin');
@@ -215,9 +248,11 @@ function init({ findExecutable, saveKey, getSettings }) {
   ipcMain.handle('agents:status', () => status(findExecutable));
   ipcMain.handle('agents:install', (_e, id) => ensure(id));
   ipcMain.handle('agents:ensure', (_e, id) => ensure(id));
+  ipcMain.handle('agents:loginMode', () => loginMode());
+  ipcMain.handle('agents:loginExternal', (_e, id, name) => loginExternal(id, name));
   ipcMain.handle('agents:prepareAll', () => { prepareAll(getSettings); return true; });
   app.whenReady().then(() => setTimeout(() => prepareAll(getSettings).catch(() => {}), 8000));
   ipcMain.handle('agents:openrouter', () => openRouterConnect(saveKey));
 }
 
-module.exports = { init, agentEnv, ensure, loggedIn, canInstall: (id) => !!PACKAGES[id] };
+module.exports = { init, agentEnv, ensure, loggedIn, sacOn, canInstall: (id) => !!PACKAGES[id] };

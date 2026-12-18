@@ -127,9 +127,10 @@ ipcMain.handle('shell:openTerminal', (_e, folder, command) => {
     if (process.platform === 'win32') {
       const wt = P.findExecutable('wt');
       const args = command ? ['cmd', '/k', command] : [];
+      const env = A.agentEnv();
       const child = wt
-        ? spawn('wt', ['-d', cwd, ...args], { detached: true, stdio: 'ignore' })
-        : spawn('cmd', ['/c', 'start', 'cmd', '/k', command || ''], { cwd, detached: true, stdio: 'ignore' });
+        ? spawn('wt', ['-d', cwd, ...args], { detached: true, stdio: 'ignore', env })
+        : spawn('cmd.exe', ['/d', '/s', '/c', `"start "Väv" cmd /d /k ${command ? `"${command}"` : ''}"`], { cwd, detached: true, stdio: 'ignore', env, windowsHide: true, windowsVerbatimArguments: true });
       child.unref();
     } else {
       const terms = [
@@ -184,7 +185,8 @@ ipcMain.handle('providers:list', () => {
       if (p.id === 'customhttp') { ready = !!s.customHttp?.baseUrl; reason = ready ? '' : 'Ställ in URL i Inställningar'; }
       else { ready = !!s.keys?.[p.id]; reason = ready ? '' : 'Lägg in en gratis nyckel i Inställningar'; }
     }
-    return { id: p.id, name: p.name, kind: p.kind, group: p.group, groupName: P.GROUPS[p.group], models: p.models, note: p.note || '', keyUrl: p.keyUrl || '', fileAccess: !!p.fileAccess, resume: !!p.resume, ready, reason };
+    const loggedIn = p.kind === 'cli' && p.id !== 'customcli' ? A.loggedIn(p.id) : null;
+    return { id: p.id, name: p.name, kind: p.kind, group: p.group, groupName: P.GROUPS[p.group], models: p.models, note: p.note || '', keyUrl: p.keyUrl || '', fileAccess: !!p.fileAccess, resume: !!p.resume, ready, reason, loggedIn };
   });
 });
 
@@ -197,12 +199,6 @@ ipcMain.handle('providers:models', async (_e, id) => {
       const r = await fetch(p.modelsUrl, { signal: AbortSignal.timeout(3000) });
       const j = await r.json();
       return (j.models || []).map((m) => m.name);
-    }
-    if (p.id === 'pollinations') {
-      const r = await fetch(p.modelsUrl, { signal: AbortSignal.timeout(6000) });
-      const j = await r.json();
-      const list = (Array.isArray(j) ? j : j.data || []).map((m) => (typeof m === 'string' ? m : m.name || m.id)).filter(Boolean);
-      return list.length ? list : p.models;
     }
     const base = p.id === 'customhttp' ? s.customHttp?.baseUrl : p.baseUrl;
     const key = p.fixedKey || getKey(p.id);
@@ -308,7 +304,7 @@ async function runHttp(p, opts) {
   messages.push({ role: 'user', content: opts.prompt });
   const base = (p.id === 'customhttp' ? s.customHttp?.baseUrl : p.baseUrl || '').replace(/\/$/, '');
   const key = p.fixedKey || getKey(p.id);
-  const url = p.id === 'pollinations' ? base : base + '/chat/completions';
+  const url = base + '/chat/completions';
   const headers = { 'Content-Type': 'application/json' };
   if (key) headers.Authorization = `Bearer ${key}`;
   if (p.id === 'openrouter') { headers['HTTP-Referer'] = 'https://github.com/Lillkillen46/vav'; headers['X-Title'] = 'Väv'; }
@@ -319,9 +315,11 @@ async function runHttp(p, opts) {
     });
     if (!res.ok) {
       const t = await res.text().catch(() => '');
-      // Pollinations reservväg: den enkla GET-adressen kräver aldrig nyckel
-      if (p.id === 'pollinations') return await pollinationsFallback(opts, emit, ctrl);
-      throw new Error(`HTTP ${res.status}: ${t.slice(0, 300)}`);
+      let why = '';
+      if (res.status === 401 || res.status === 403) why = key ? 'Nyckeln godtogs inte – kolla den under Inställningar → Leverantörer.' : 'Den här tjänsten kräver en (gratis) nyckel – lägg in den under Inställningar → Leverantörer.';
+      else if (res.status === 402) why = 'Krediterna är slut hos tjänsten.';
+      else if (res.status === 429) why = 'För många förfrågningar just nu – vänta en stund och försök igen.';
+      throw new Error(`${p.name}: ${why || 'HTTP ' + res.status}${t && !why ? '\n' + t.slice(0, 300) : ''}`);
     }
     const ctype = res.headers.get('content-type') || '';
     if (ctype.includes('application/json')) {
@@ -350,15 +348,6 @@ async function runHttp(p, opts) {
   } finally {
     runs.delete(runId);
   }
-}
-
-async function pollinationsFallback(opts, emit, ctrl) {
-  const prompt = P.composePrompt({ prompt: opts.prompt, history: opts.history, system: opts.system });
-  const url = 'https://text.pollinations.ai/' + encodeURIComponent(prompt.slice(-6000)) + '?model=' + encodeURIComponent(opts.model || 'openai');
-  const r = await fetch(url, { signal: ctrl.signal });
-  if (!r.ok) throw new Error(`Pollinations HTTP ${r.status} (gratisgränsen är ca 1 förfrågan / 15 s)`);
-  emit({ type: 'text', value: await r.text() });
-  emit({ type: 'done' });
 }
 
 // ---------------- Fönster ----------------

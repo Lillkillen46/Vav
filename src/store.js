@@ -49,6 +49,14 @@ async function uniquePath(wanted, files) {
   return p;
 }
 
+// Bästa leverantören att använda just nu: en inloggad kodagent, annars LLM7 (gratis, utan nyckel)
+export function bestProvider(providers, { preferChat = false } = {}) {
+  const cli = ['claude', 'codex', 'gemini', 'copilot', 'qwen', 'opencode'].map((id) => providers.find((p) => p.id === id)).find((p) => p?.loggedIn === true);
+  if (cli && !preferChat) return cli.id;
+  const keyed = providers.find((p) => p.kind === 'http' && p.ready && !['llm7', 'ollama', 'customhttp'].includes(p.id));
+  return keyed?.id || 'llm7';
+}
+
 export const useStore = create((set, get) => ({
   ready: false,
   root: '',
@@ -162,8 +170,9 @@ export const useStore = create((set, get) => ({
     const nodes = [];
     if (welcome) {
       const chatPath = `${d}/Assistent.chat`;
-      const chat = newChat({ title: 'Assistent', assistant: true, provider: 'pollinations', model: 'openai',
-        messages: [{ role: 'assistant', text: 'Hej! Jag är din assistent i Väv. Be mig ändra utseendet ("gör allt grått med Apple-känsla"), bygga ett kort ("en att-göra-lista") eller skriva en anteckning.\n\nVälj vilken AI jag ska använda uppe till höger – Pollinations fungerar direkt utan inloggning.', at: Date.now() }] });
+      const ap = bestProvider(get().providers, { preferChat: true });
+      const chat = newChat({ title: 'Assistent', assistant: true, provider: ap, model: get().providers.find((x) => x.id === ap)?.models?.[0] || '',
+        messages: [{ role: 'assistant', text: 'Hej! Jag är din assistent i Väv. Be mig ändra utseendet ("gör allt grått med Apple-känsla"), bygga ett kort ("en att-göra-lista") eller skriva en anteckning.\n\nVälj vilken AI jag ska använda uppe till höger – LLM7 fungerar direkt utan inloggning.', at: Date.now() }] });
       await api.vault.write(chatPath, chatToFile(chat));
       set({ chats: { ...get().chats, [chatPath]: chat } });
       const notePath = `${d}/Välkommen.md`;
@@ -354,7 +363,10 @@ export const useStore = create((set, get) => ({
     let node;
     const position = pos || { x: 40 + Math.random() * 120, y: 40 + Math.random() * 120 };
     if (type === 'chat') {
-      const prov = extra.provider || get().meta.defaultProvider;
+      const dp = get().meta.defaultProvider;
+      const dpp = get().providers.find((x) => x.id === dp);
+      // Standardvalet används om det går att köra – annars den bästa som fungerar just nu
+      const prov = extra.provider || (dpp && (dpp.kind === 'cli' ? dpp.loggedIn !== false : dpp.ready) ? dp : bestProvider(get().providers));
       const pname = get().providers.find((x) => x.id === prov)?.name || 'Chatt';
       const file = await uniquePath(`${d}/${safeName(extra.title || pname)}.chat`, get().files);
       const chat = newChat({ provider: prov, title: extra.title || pname, ...extra });
@@ -547,7 +559,13 @@ export const useStore = create((set, get) => ({
     const history = chat.messages.filter((m) => !m.error && m.text).map((m) => ({ role: m.role, text: m.text }));
     const expanded = await get().expandMentions(p, prompt);
     const cwd = get().chatCwd(p);
-    const prov = get().providers.find((x) => x.id === chat.provider);
+    let prov = get().providers.find((x) => x.id === chat.provider);
+    // Pollinations fungerar inte längre utan nyckel – byt tyst till ett gratisalternativ som fungerar
+    if (prov && prov.kind === 'http' && !prov.ready && chat.provider === 'pollinations') {
+      const alt = get().providers.find((x) => x.id === bestProvider(get().providers, { preferChat: true }));
+      get().setChat(p, { provider: alt.id, model: alt.models?.[0] || '' });
+      prov = alt;
+    }
     const messages = [...chat.messages, { role: 'user', text: prompt, at: Date.now() }, { role: 'assistant', text: '', tools: [], at: Date.now(), streaming: true }];
     get().setChat(p, { messages, status: 'working', startedAt: Date.now(), finishedAt: null, depth });
     set({ runs: { ...get().runs, [runId]: p } });
@@ -564,7 +582,7 @@ export const useStore = create((set, get) => ({
     const system = [get().meta.standing, chat.instructions, chat.assistant ? ASSISTANT_SYSTEM + extraAssist : ''].filter((x) => x && x.trim()).join('\n\n');
     const d = projectOf(p);
     await api.agent.run({
-      runId, providerId: chat.provider, model: chat.model, prompt: expanded, history,
+      runId, providerId: prov?.id || chat.provider, model: get().chats[p]?.model ?? chat.model, prompt: expanded, history,
       sessionId: chat.sessionId, cwd, autoApprove: chat.permission === 'full', system,
     });
   },

@@ -107,11 +107,16 @@ ipcMain.handle('term:create', (e, { id, cwd, command }) => {
   if (!pty) return { ok: false, error: 'Terminal-modulen saknas' };
   if (terms.has(id)) { const t = terms.get(id); t.wc = e.sender; return { ok: true, existing: true, backlog: t.backlog }; }
   const win = process.platform === 'win32';
+  const A = require('./agents.cjs');
+  if (win && A.sacOn()) return { ok: false, external: true, error: 'Smart appkontroll i Windows tillåter inte terminaler inuti Väv.' };
   const shellCmd = win ? (process.env.COMSPEC && fs.existsSync('C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe') ? 'powershell.exe' : 'cmd.exe') : (process.env.SHELL || '/bin/bash');
-  const p = pty.spawn(shellCmd, win ? ['-NoLogo'] : ['-l'], {
-    name: 'xterm-256color', cols: 100, rows: 30,
-    cwd: cwd && fs.existsSync(cwd) ? cwd : os.homedir(), env: require('./agents.cjs').agentEnv({ ...process.env, TERM: 'xterm-256color', COLORTERM: 'truecolor' }),
-  });
+  let p;
+  try {
+    p = pty.spawn(shellCmd, win ? ['-NoLogo'] : ['-l'], {
+      name: 'xterm-256color', cols: 100, rows: 30,
+      cwd: cwd && fs.existsSync(cwd) ? cwd : os.homedir(), env: A.agentEnv({ ...process.env, TERM: 'xterm-256color', COLORTERM: 'truecolor' }),
+    });
+  } catch (err) { return { ok: false, external: win, error: 'Terminalen kunde inte starta: ' + err.message }; }
   p.wc = e.sender;
   p.backlog = '';
   p.onData((d) => { p.backlog = (p.backlog + d).slice(-200000); if (!p.wc.isDestroyed()) p.wc.send('term:data', { id, data: d }); });

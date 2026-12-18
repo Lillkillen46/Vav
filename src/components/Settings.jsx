@@ -172,7 +172,7 @@ function Providers() {
   }), []);
   if (!cfg) return null;
   const saveKey = async (id, v) => { await window.vav.settings.setKey(id, v); setKey(''); refresh(); };
-  const needsKey = (p) => p.kind === 'http' && !['pollinations', 'llm7', 'ollama', 'customhttp'].includes(p.id);
+  const needsKey = (p) => p.kind === 'http' && !['llm7', 'ollama', 'customhttp'].includes(p.id);
   const statusText = (p) => {
     const a = ag[p.id];
     if (p.kind === 'cli' && a) {
@@ -218,7 +218,7 @@ function Providers() {
   const rest = providers.filter((p) => !isReady(p) && !p.id.startsWith('custom'));
   return (
     <>
-      <Group id="Anslutna" title="Anslutna">{ready.length ? ready.map((p) => <ProvRow key={p.id} p={p} />) : <Row title="Inga ännu" desc="Pollinations och LLM7 fungerar utan inloggning." />}</Group>
+      <Group id="Anslutna" title="Anslutna">{ready.length ? ready.map((p) => <ProvRow key={p.id} p={p} />) : <Row title="Inga ännu" desc="LLM7 fungerar utan inloggning." />}</Group>
       <Group id="Kodagenter" title="Kodagenter">
         {rest.map((p) => <ProvRow key={p.id} p={p} />)}
         <Row title="Håll agenterna redo" desc="Väv laddar ner och uppdaterar kodagenterna själv i bakgrunden – du behöver bara logga in."><Toggle on={cfg.prepareAgents !== false} onChange={async (v) => { await window.vav.settings.set({ prepareAgents: v }); if (v) window.vav.agents.prepareAll(); refresh(); }} /></Row>

@@ -50,10 +50,11 @@ const PROVIDERS = [
 
   // ---------- Gratis utan inloggning ----------
   {
-    id: 'pollinations', name: 'Pollinations', kind: 'http', group: 'free', keyless: true,
-    baseUrl: 'https://text.pollinations.ai/openai', modelsUrl: 'https://text.pollinations.ai/models',
-    models: ['openai', 'mistral', 'deepseek', 'qwen-coder'],
-    note: 'Ingen nyckel. Långsam gräns (~1 förfrågan / 15 s).',
+    // Pollinations kräver numera en nyckel (gratis via enter.pollinations.ai, logga in med GitHub)
+    id: 'pollinations', name: 'Pollinations', kind: 'http', group: 'free',
+    baseUrl: 'https://gen.pollinations.ai/v1', keyUrl: 'https://enter.pollinations.ai',
+    models: ['openai', 'openai-fast', 'gemini-fast', 'mistral', 'deepseek', 'qwen-coder'],
+    note: 'Gratis nyckel från enter.pollinations.ai (logga in med GitHub).',
   },
   {
     id: 'llm7', name: 'LLM7', kind: 'http', group: 'free', keyless: true,

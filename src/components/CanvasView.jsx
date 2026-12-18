@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { ReactFlow, ReactFlowProvider, Background, BackgroundVariant, MiniMap, Controls, useReactFlow, MarkerType } from '@xyflow/react';
-import { useStore } from '../store.js';
+import { useStore, bestProvider } from '../store.js';
 import { nodeTypes, CanvasCtx } from './Nodes.jsx';
 import { I, ProviderDot } from './Icons.jsx';
 import { Popover, MenuItem, prompt2 } from './ui.jsx';
@@ -8,7 +8,7 @@ import { base, projectOf } from '../formats.js';
 
 async function buildCouncil(path, at) {
   const s = useStore.getState();
-  const prov = s.providers.find((p) => p.ready)?.id || 'pollinations';
+  const prov = bestProvider(s.providers);
   const start = await s.addNode(path, 'start', { x: at.x - 420, y: at.y + 150 });
   const writers = [];
   for (const [i, t] of ['Skribent: Krok', 'Skribent: Berättelse', 'Skribent: Igenkänning'].entries()) {
@@ -53,7 +53,7 @@ function AddMenu({ path, anchor, onClose, at }) {
       {(ready.length ? ready : providers).slice(0, 8).map((p) => (
         <MenuItem key={p.id} icon={<ProviderDot id={p.id} size={14} />} onClick={() => add('chat', { provider: p.id, model: p.models?.[0] || '' })}>{p.name}</MenuItem>
       ))}
-      <MenuItem icon={<I.spark />} onClick={() => add('chat', { title: 'Assistent', assistant: true, provider: ready[0]?.id || 'pollinations' })}>Assistent</MenuItem>
+      <MenuItem icon={<I.spark />} onClick={() => add('chat', { title: 'Assistent', assistant: true, provider: bestProvider(useStore.getState().providers, { preferChat: true }) })}>Assistent</MenuItem>
       <div className="menu-sep" />
       {s.plugin('notes') && <MenuItem icon={<I.note />} onClick={() => add('note')}>Anteckning</MenuItem>}
       {s.plugin('web') && <MenuItem icon={<I.web />} onClick={async () => { onClose(); const u = await prompt2('Adress', 'http://localhost:3000'); if (u) s.addNode(path, 'web', at(), { url: /^https?:/.test(u) ? u : 'https://' + u }); }}>Webbsida</MenuItem>}

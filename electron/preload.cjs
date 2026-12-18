@@ -33,7 +33,7 @@ contextBridge.exposeInMainWorld('vav', {
   onTray: (fn) => { const a = () => fn('newChat'); const b = () => fn('settings'); ipcRenderer.on('tray:newChat', a); ipcRenderer.on('tray:settings', b); return () => { ipcRenderer.removeListener('tray:newChat', a); ipcRenderer.removeListener('tray:settings', b); }; },
   onVaultChanged: (fn) => { const h = (_e, v) => fn(v); ipcRenderer.on('vault:changed', h); return () => ipcRenderer.removeListener('vault:changed', h); },
   agents: {
-    status: inv('agents:status'), install: inv('agents:install'), ensure: inv('agents:ensure'), prepareAll: inv('agents:prepareAll'), openrouter: inv('agents:openrouter'),
+    status: inv('agents:status'), install: inv('agents:install'), ensure: inv('agents:ensure'), loginMode: inv('agents:loginMode'), loginExternal: inv('agents:loginExternal'), prepareAll: inv('agents:prepareAll'), openrouter: inv('agents:openrouter'),
     onProgress: (fn) => { const h = (_e, v) => fn(v); ipcRenderer.on('agents:progress', h); return () => ipcRenderer.removeListener('agents:progress', h); },
   },
   install: { state: inv('install:state'), pickDir: inv('install:pickDir'), run: inv('install:run'), skip: inv('install:skip'), uninstall: inv('install:uninstall') },
