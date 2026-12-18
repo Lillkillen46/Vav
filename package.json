@@ -88,5 +88,9 @@
   },
   "optionalDependencies": {
     "@homebridge/node-pty-prebuilt-multiarch": "^0.15.0"
+  },
+  "overrides": {
+    "rollup": "npm:@rollup/wasm-node@4.71.1",
+    "esbuild": "npm:esbuild-wasm@0.25.12"
   }
 }

@@ -34,6 +34,8 @@ Väv är en canvas-app för AI-agenter (Electron + Vite + React), för Windows o
   `bootstrap.cjs` kommer bara med i en ny hel zip. Kräver koden ett nytt beroende: höj `vavMinShell`.
 - `@homebridge/node-pty-prebuilt-multiarch` (terminaler) är en **valfri** dependency: på Windows med Smart appkontroll
   stoppas den och `npm install` hoppar då över den. Koden måste klara att den saknas (`pty` = null).
+- Bygget använder **WASM-versionerna** av Rollup och esbuild (`overrides` i package.json), eftersom Smart appkontroll
+  stoppar deras osignerade inbyggda program på ägarens Windows-dator. Byt inte tillbaka till de inbyggda versionerna.
 - Sökvägar med å/ä/ö: skriv aldrig in sökvägar i `.cmd`-filer (cmd läser dem med fel teckentabell) – skicka via miljövariabler.
 - Kopiera inte kod, bilder eller texter från Morphy (appen vi inspirerats av) – bara egen kod.
 - Pusha aldrig med `--force` till `main`.
