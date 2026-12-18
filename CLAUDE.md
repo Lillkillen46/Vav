@@ -20,6 +20,9 @@ Väv är en canvas-app för AI-agenter (Electron + Vite + React), för Windows o
 - `electron/providers.cjs` – alla leverantörer (CLI-agenter och OpenAI-kompatibla HTTP-API:er).
 - `src/store.js` – all app-state (zustand). `src/components/` – UI. `src/styles.css` – allt utseende.
 
+## Git
+- Kör alltid `git pull` innan du börjar ändra något och igen precis innan du pushar – fler än en (människor och agenter) pushar till `main`.
+
 ## Släppa en ny version
 - En push till `main` **utan** versionsändring publicerar ingenting.
 - Höj `version` i package.json (patch) och pusha till `main` → GitHub Actions bygger och publicerar releasen,

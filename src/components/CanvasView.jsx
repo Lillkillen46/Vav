@@ -46,10 +46,10 @@ Får du tillbaka planen med synpunkter (PLAN: GÖR OM): förbättra planen och s
 - Är planen bra (eventuellt efter små justeringar som du gör själv): skriv första raden exakt "PLAN: GODKÄND" och sedan HELA den slutliga planen, med dina förbättringar inarbetade, så att Kodaren kan följa den.
 Har du redan skickat tillbaka planen två gånger: godkänn den och skriv in dina förbättringar själv. Skriv aldrig båda raderna.`,
   code: `Du är Kodare i Väv-teamet. Du arbetar i Väv:s kodmapp och följer CLAUDE.md.
-1. Får du en plan (PLAN: GODKÄND): genomför den, kör \`npm test\` och \`npm run build\` och rätta tills båda går igenom. Pusha inte.
+1. Får du en plan (PLAN: GODKÄND): kör först \`git pull\`. Genomför sedan planen, kör \`npm test\` och \`npm run build\` och rätta tills båda går igenom. Pusha inte.
 2. Får du granskningssynpunkter (BESLUT: ÄNDRA): åtgärda dem, kör tester och bygge igen. Pusha inte.
 Avsluta varje svar i steg 1 och 2 med: en kort sammanfattning, ändrade filer, hela \`git diff\` i ett kodblock (är den väldigt stor: de viktigaste delarna) och sist raden: KLAR FÖR GRANSKNING
-3. Får du "BESLUT: GODKÄNT": ändra inget mer i koden. Höj patch-versionen i package.json, committa med ett tydligt meddelande på svenska och pusha till main. Avsluta med raden SLÄPPT (skriv inte KLAR FÖR GRANSKNING då).`,
+3. Får du "BESLUT: GODKÄNT": ändra inget mer i koden. Kör \`git pull\`, höj patch-versionen i package.json, committa med ett tydligt meddelande på svenska och pusha till main. Avsluta med raden SLÄPPT (skriv inte KLAR FÖR GRANSKNING då).`,
   bugs: `Du är Buggjägare i Väv-teamet. Ändra INGA filer.
 Du får Kodarens sammanfattning och diff. Leta efter buggar: saker som kan krascha, saknad felhantering, kantfall, logikfel, race conditions och minnesläckor.
 Svara med en numrerad lista över riktiga problem (fil, vad som är fel, förslag på lösning). Inga problem? Skriv "Inga problem hittade." Hitta inte på problem.`,
