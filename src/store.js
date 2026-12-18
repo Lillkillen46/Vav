@@ -651,7 +651,7 @@ export const useStore = create((set, get) => ({
     }
   },
   async dispatch(cp, srcId, output, depth, label) {
-    if (depth > 14) { get().toast('Flödet stoppades efter 14 steg (skydd mot oändliga loopar)'); return; }
+    if (depth > 24) { get().toast('Flödet stoppades efter 24 steg (skydd mot oändliga loopar)'); return; }
     if (!get().plugin('flows')) return;
     const c = get().canvases[cp];
     for (const e of c.edges.filter((x) => x.source === srcId)) {
