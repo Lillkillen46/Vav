@@ -23,8 +23,11 @@ if (app.isPackaged && !process.argv.includes('--no-updates')) {
     const cur = JSON.parse(fs.readFileSync(path.join(updDir, 'current.json'), 'utf8'));
     const cand = path.join(updDir, cur.version);
     const pkg = JSON.parse(fs.readFileSync(path.join(cand, 'package.json'), 'utf8'));
-    let crashed = false;
-    try { crashed = JSON.parse(fs.readFileSync(bootFile, 'utf8')).version === pkg.version; } catch { /* ingen */ }
+    // Bara den första Väv-processen räknas (en andra start lämnar direkt över till den som körs)
+    const primary = app.requestSingleInstanceLock();
+    let fails = 0;
+    try { const b = JSON.parse(fs.readFileSync(bootFile, 'utf8')); if (b.version === pkg.version) fails = b.fails || 1; } catch { /* ingen */ }
+    const crashed = primary && fails >= 2;
     const ok = cmp(pkg.version, bundled.version) > 0
       && cmp(bundled.version, pkg.vavMinShell || '0.0.0') >= 0
       && fs.existsSync(path.join(cand, 'electron', 'main.cjs'))
@@ -35,7 +38,7 @@ if (app.isPackaged && !process.argv.includes('--no-updates')) {
       fs.writeFileSync(path.join(updDir, 'bad.json'), JSON.stringify({ version: pkg.version }));
     } else if (ok) {
       root = cand; version = pkg.version;
-      fs.writeFileSync(bootFile, JSON.stringify({ version, t: Date.now() }));
+      if (primary) fs.writeFileSync(bootFile, JSON.stringify({ version, fails: fails + 1, t: Date.now() }));
     }
   } catch { /* ingen uppdatering nedladdad */ }
 }

@@ -17,7 +17,7 @@ function emit(patch) {
   for (const w of BrowserWindow.getAllWindows()) w.webContents.send('update:status', state);
 }
 
-async function check({ download = true } = {}) {
+async function check({ download = true, manual = false } = {}) {
   if (state.status === 'downloading') return state;
   const v = V();
   try {
@@ -28,11 +28,17 @@ async function check({ download = true } = {}) {
     const j = await r.json();
     const latest = String(j.tag_name || '').replace(/^v/, '');
     let bad = null;
-    try { bad = JSON.parse(fs.readFileSync(path.join(v.updDir, 'bad.json'), 'utf8')).version; } catch { /* ingen */ }
+    // En version som inte startade hoppas över automatiskt – men "Kolla nu" provar den igen
+    if (!manual) { try { bad = JSON.parse(fs.readFileSync(path.join(v.updDir, 'bad.json'), 'utf8')).version; } catch { /* ingen */ } }
+    else fs.rmSync(path.join(v.updDir, 'bad.json'), { force: true });
     if (!latest || v.cmp(latest, v.version) <= 0 || latest === bad) return emit({ status: 'latest', version: latest || v.version });
     const asset = (j.assets || []).find((a) => /^vav-app-.*\.zip$/i.test(a.name));
     const ready = fs.existsSync(path.join(v.updDir, latest, 'dist', 'index.html'));
-    if (ready) return emit({ status: 'ready', version: latest, notes: j.body || '', url: j.html_url });
+    if (ready) {
+      // Redan nedladdad (t.ex. efter att den hoppats över) – se till att den används vid nästa start
+      fs.writeFileSync(path.join(v.updDir, 'current.json'), JSON.stringify({ version: latest }));
+      return emit({ status: 'ready', version: latest, notes: j.body || '', url: j.html_url });
+    }
     if (!asset) return emit({ status: 'needsFull', version: latest, notes: j.body || '', url: j.html_url });
     emit({ status: 'available', version: latest, notes: j.body || '', url: j.html_url });
     if (download) await fetchUpdate(asset.browser_download_url, latest);
@@ -92,7 +98,7 @@ function schedule() {
 
 function init(c) {
   ctx = c;
-  ipcMain.handle('update:check', () => check());
+  ipcMain.handle('update:check', () => check({ manual: true }));
   ipcMain.handle('update:state', () => ({ ...state, current: V().version, bundled: V().bundledVersion, repo: repo(), packaged: app.isPackaged, auto: ctx.readSettings().autoUpdate !== false }));
   ipcMain.handle('update:restart', () => restart());
   ipcMain.handle('update:setAuto', (_e, on) => { const s = ctx.readSettings(); s.autoUpdate = !!on; ctx.writeSettings(s); schedule(); return !!on; });

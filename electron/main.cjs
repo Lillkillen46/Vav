@@ -473,7 +473,9 @@ function ensureTray() {
 }
 app.on('before-quit', () => { quitting = true; });
 // Bara en Väv åt gången – en andra start visar det befintliga fönstret.
-if (!app.requestSingleInstanceLock()) app.quit();
+// En andra start (t.ex. genvägen medan Väv redan körs i systemfältet) lämnar över till den som körs.
+// Den får då inte räknas som en misslyckad start – annars faller Väv tillbaka till en gammal version.
+if (!app.requestSingleInstanceLock()) { global.VAV?.bootOk?.(); app.quit(); }
 else app.on('second-instance', (_e, argv) => (argv.includes('--uninstall') ? INST.uninstall() : showMain()));
 
 ipcMain.handle('sys:awake', (_e, v) => {
@@ -492,5 +494,5 @@ ipcMain.handle('window:setOverlay', (_e, color, symbol) => {
 U.init({ readSettings, writeSettings });
 A.init({ findExecutable: P.findExecutable, getSettings: () => readSettings(), saveKey: (id, v) => { const s = readSettings(); s.keys = s.keys || {}; s.keys[id] = encrypt(v); writeSettings(s); } });
 INST.init({ setAutostart });
-app.whenReady().then(() => { if (process.argv.includes('--uninstall')) return; createWindow(); ensureTray(); });
+app.whenReady().then(() => { if (process.argv.includes('--uninstall')) { global.VAV?.bootOk?.(); return; } createWindow(); ensureTray(); });
 app.on('window-all-closed', () => { if (readSettings().keepInTray && !quitting) return; for (const r of runs.values()) r.cancel(); app.quit(); });
