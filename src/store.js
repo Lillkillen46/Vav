@@ -651,7 +651,7 @@ export const useStore = create((set, get) => ({
     }
   },
   async dispatch(cp, srcId, output, depth, label) {
-    if (depth > 8) { get().toast('Flödet stoppades efter 8 steg (skydd mot oändliga loopar)'); return; }
+    if (depth > 14) { get().toast('Flödet stoppades efter 14 steg (skydd mot oändliga loopar)'); return; }
     if (!get().plugin('flows')) return;
     const c = get().canvases[cp];
     for (const e of c.edges.filter((x) => x.source === srcId)) {
@@ -685,7 +685,9 @@ export const useStore = create((set, get) => ({
     } else if (tgt.type === 'text') {
       get().updateNodeData(cp, tgt.id, { text: payload });
     } else if (tgt.type === 'choice') {
-      get().updateNodeData(cp, tgt.id, { options: splitOptions(payload), picked: null, depth });
+      // Fasta val (t.ex. "Släpp"/"Släpp inte"): svaret visas som underlag ovanför knapparna
+      if (tgt.data.fixedOptions?.length) get().updateNodeData(cp, tgt.id, { options: tgt.data.fixedOptions, context: payload, picked: null, depth });
+      else get().updateNodeData(cp, tgt.id, { options: splitOptions(payload), picked: null, depth });
       api.notify('Välj ett alternativ', 'Ett välj-kort väntar på dig');
     }
   },

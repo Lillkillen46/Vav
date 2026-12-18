@@ -21,6 +21,83 @@ async function buildCouncil(path, at) {
   s.setCanvas(path, { ...c, edges: [...c.edges, ...writers.map((w) => e(start, w)), ...writers.map((w) => e(w, council, 'all')), e(council, choice)] });
 }
 
+// ---------- Mall: utvecklingsteam (planerare → kodare → två granskare → domare → du godkänner) ----------
+const TEAM = {
+  plan: `Du är Planerare i ett utvecklingsteam som bygger appen Väv (Electron + React). Du får en idé eller ett önskemål från ägaren.
+Gör om det till en tydlig uppgift för Kodaren:
+- Mål (1–2 meningar)
+- Krav (punktlista)
+- Var i koden det troligen ska göras, om du kan gissa
+- Hur man testar att det fungerar
+- Vad som inte får gå sönder
+Skriv kort och konkret på svenska. Skriv ingen kod.`,
+  code: `Du är Kodare i Väv-teamet. Du arbetar i Väv:s kodmapp och följer CLAUDE.md.
+När du får en uppgift: genomför den, kör \`npm test\` och \`npm run build\` och rätta tills båda går igenom.
+Pusha INTE och höj inte versionen medan du kodar.
+Avsluta varje kodningssvar med en kort sammanfattning, en lista över ändrade filer och sist raden: KLAR FÖR GRANSKNING
+Får du granskningssynpunkter (BESLUT: ÄNDRA): åtgärda dem på samma sätt och avsluta igen med KLAR FÖR GRANSKNING.
+Får du order att släppa en ny version: höj patch-versionen i package.json, committa med ett tydligt meddelande på svenska och pusha till main. Avsluta då med raden SLÄPPT och skriv inte KLAR FÖR GRANSKNING.`,
+  bugs: `Du är Buggjägare i Väv-teamet. Ändra INGA filer – du läser och granskar bara.
+Du får Kodarens sammanfattning. Läs de ändrade filerna (och kör gärna \`git diff\` om du kan).
+Leta efter buggar: saker som kan krascha, felhantering som saknas, kantfall och logikfel.
+Svara med en numrerad lista över riktiga problem (fil, vad som är fel, förslag på lösning).
+Inga problem? Skriv "Inga problem hittade." Hitta inte på problem.`,
+  review: `Du är Granskare i Väv-teamet. Ändra INGA filer – du läser och granskar bara.
+Du får Kodarens sammanfattning. Läs de ändrade filerna (och kör gärna \`git diff\` om du kan). Fokusera på:
+- Windows: Smart appkontroll, sökvägar med å/ä/ö, cmd/PowerShell
+- att autouppdateringen och installationen inte går sönder (se CLAUDE.md)
+- att all text i appen är på svenska och att ändringen faktiskt löser uppgiften
+- säkerhet
+Svara med en numrerad lista över riktiga problem. Inga problem? Skriv "Inga problem hittade."`,
+  judge: `Du är Domare i Väv-teamet. Du får två granskningar av samma ändring.
+Väg ihop dem och ta bara med riktiga, viktiga problem (strunta i smaksaker).
+- Måste något fixas: skriv första raden exakt "BESLUT: ÄNDRA" och sedan en kort numrerad lista med vad Kodaren ska åtgärda.
+- Är ändringen bra nog: skriv första raden exakt "BESLUT: GODKÄNT" och sedan 2–4 meningar om vad som ändrats och eventuella små anmärkningar.
+Har du redan skickat tillbaka samma ändring två gånger: skriv "BESLUT: GODKÄNT" och lista det som är kvar, så får ägaren bestämma.
+Skriv aldrig båda besluten.`,
+};
+const RELEASE = '🚀 Släpp en ny version – höj versionen (patch), committa och pusha till main enligt CLAUDE.md. Avsluta med raden SLÄPPT.';
+
+async function buildDevTeam(path, at) {
+  const s = useStore.getState();
+  const P = s.providers;
+  const has = (id) => { const p = P.find((x) => x.id === id); return p && (p.kind === 'cli' ? p.loggedIn === true : p.ready); };
+  const first = (...ids) => ids.find(has) || ids[ids.length - 1];
+  // Välj nyaste modellen hos Poe som matchar (listan hämtas från Poe)
+  let poeModels = [];
+  if (has('poe')) { try { poeModels = (await window.vav.providers.models('poe')) || []; } catch { /* standardlistan */ } }
+  const poePick = (...res) => { for (const re of res) { const m = poeModels.filter((x) => re.test(x)).sort().reverse()[0]; if (m) return m; } return ''; };
+  // Kodmappen: projektets mapp, annars får man välja (t.ex. Projekt\Vav)
+  let cwd = '';
+  if (!s.projectFolder(path.split('/')[0])) cwd = (await window.vav.pickFolder()) || '';
+  const cli = (extra) => (cwd ? { ...extra, cwd } : extra);
+  const planner = first('poe', 'codex', 'claude');
+  const bugs = first('codex', 'gemini', 'claude');
+  const review = ['gemini', 'codex', 'claude'].find((id) => has(id) && id !== bugs) || 'claude';
+  const judge = first('poe', 'gemini', 'llm7');
+  const model = (id, kind) => (id !== 'poe' ? '' : kind === 'smart' ? poePick(/gpt-6/i, /gpt-5/i, /opus/i) : poePick(/sonnet/i, /gemini.*flash/i, /gpt.*mini/i));
+  const isCli = (id) => P.find((x) => x.id === id)?.kind === 'cli';
+  const node = (type, dx, dy, extra) => s.addNode(path, type, { x: at.x + dx, y: at.y + dy }, extra);
+  const start = await node('start', -980, 140, { prompt: '' });
+  const n1 = await node('chat', -520, 0, isCli(planner) ? cli({ title: 'Planerare', provider: planner, instructions: TEAM.plan }) : { title: 'Planerare', provider: planner, model: model(planner, 'smart'), instructions: TEAM.plan });
+  const n2 = await node('chat', 0, 0, cli({ title: 'Kodare', provider: 'claude', permission: 'full', instructions: TEAM.code }));
+  const n3 = await node('chat', 520, -330, cli({ title: 'Buggjägare', provider: bugs, instructions: TEAM.bugs }));
+  const n4 = await node('chat', 520, 330, cli({ title: 'Granskare', provider: review, instructions: TEAM.review }));
+  const n5 = await node('chat', 1040, 0, isCli(judge) ? cli({ title: 'Domare', provider: judge, instructions: TEAM.judge }) : { title: 'Domare', provider: judge, model: model(judge, 'fast'), instructions: TEAM.judge });
+  const n6 = await node('choice', 1560, 120);
+  useStore.getState().updateNodeData(path, n6.id, { title: 'Godkänn', fixedOptions: [RELEASE, '✋ Släpp inte än – jag kollar själv först'] });
+  const c = useStore.getState().canvases[path];
+  const e = (a, b, { mode = 'direct', rule = '' } = {}) => ({ id: Math.random().toString(36).slice(2, 10), source: a.id, target: b.id, sourceHandle: 'out', targetHandle: 'in', label: mode === 'all' ? 'vänta på alla' : rule ? '⚙ ' + rule.slice(0, 24) : undefined, data: { rule, mode } });
+  s.setCanvas(path, { ...c, edges: [...c.edges,
+    e(start, n1), e(n1, n2),
+    e(n2, n3, { rule: 'KLAR FÖR GRANSKNING' }), e(n2, n4, { rule: 'KLAR FÖR GRANSKNING' }),
+    e(n3, n5, { mode: 'all' }), e(n4, n5, { mode: 'all' }),
+    e(n5, n2, { rule: 'BESLUT: ÄNDRA' }), e(n5, n6, { rule: 'BESLUT: GODKÄNT' }),
+    e(n6, n2, { rule: 'Släpp en ny version' }),
+  ] });
+  s.toast('Teamet är klart – skriv din idé i Start-kortet och tryck Starta');
+}
+
 function RemotePanel({ anchor, onClose }) {
   const [st, setSt] = useState(null);
   useEffect(() => { window.vav.remote.status().then(setSt); }, []);
@@ -64,6 +141,7 @@ function AddMenu({ path, anchor, onClose, at }) {
       <MenuItem icon={<I.frame />} onClick={() => add('frame')}>Ram</MenuItem>
       {s.plugin('flows') && <MenuItem icon={<I.send />} onClick={() => add('start')}>Flöde: Start</MenuItem>}
       {s.plugin('flows') && <MenuItem icon={<I.focus />} onClick={() => add('choice')}>Flöde: Välj-kort</MenuItem>}
+      {s.plugin('flows') && <MenuItem icon={<I.spark />} onClick={async () => { onClose(); await buildDevTeam(path, at()); }}>Mall: utvecklingsteam (planera → koda → granska)</MenuItem>}
       {s.plugin('flows') && <MenuItem icon={<I.spark />} onClick={async () => { onClose(); await buildCouncil(path, at()); }}>Mall: tre skribenter + råd</MenuItem>}
     </Popover>
   );

@@ -1,7 +1,7 @@
 {
   "name": "vav",
   "productName": "Väv",
-  "version": "0.3.12",
+  "version": "0.3.13",
   "description": "En lugn canvas där flera AI-agenter (Claude Code, Codex, Gemini, Ollama, gratismodeller m.fl.) jobbar sida vid sida och i flöden.",
   "author": "Lillkillen46",
   "license": "MIT",

@@ -398,6 +398,7 @@ export const ChoiceNode = memo(({ id, data, selected }) => {
       </div>
       <div className="choice-body nodrag nowheel">
         {!data.options?.length && <div className="faint">När chatten före det här kortet svarar visas alternativen här. Välj ett så går flödet vidare.</div>}
+        {data.context && <div className="choice-context md"><ReactMarkdown remarkPlugins={[remarkGfm]}>{data.context.length > 4000 ? data.context.slice(0, 4000) + '…' : data.context}</ReactMarkdown></div>}
         {data.options?.map((o, i) => (
           <button key={i} className={`choice-opt${data.picked === i ? ' on' : ''}`} onClick={() => pick(active, id, i)}>
             <div className="md"><ReactMarkdown remarkPlugins={[remarkGfm]}>{o.length > 1200 ? o.slice(0, 1200) + '…' : o}</ReactMarkdown></div>
