@@ -63,8 +63,12 @@ function loginExternal(id, name) {
   const title = `Väv – logga in på ${name || id}`;
   try {
     if (process.platform === 'win32') {
-      const line = `"start "${title}" /d "${home}" cmd /d /k "${cmd} & echo. & echo När du är inloggad kan du stänga det här fönstret och gå tillbaka till Väv.""`;
-      spawn('cmd.exe', ['/d', '/s', '/c', line], { env: agentEnv(), detached: true, stdio: 'ignore', windowsHide: true, windowsVerbatimArguments: true }).unref();
+      const [first, ...rest] = cmd.split(' ');
+      const d = direct(id, rest);
+      const q = (x) => `"${x}"`;
+      const run = d ? [q(d.cmd), ...d.args.map((a) => (/[\s\\]/.test(a) ? q(a) : a))].join(' ') : [first, ...rest].join(' ');
+      const line = `"start "${title}" /d "${home}" cmd /d /k "${run} & echo. & echo När du är inloggad kan du stänga det här fönstret och gå tillbaka till Väv.""`;
+      spawn('cmd.exe', ['/d', '/s', '/c', line], { env: { ...agentEnv(), ...(d?.env || {}) }, detached: true, stdio: 'ignore', windowsHide: true, windowsVerbatimArguments: true }).unref();
     } else {
       return { ok: false, error: 'Används bara på Windows' };
     }
@@ -73,6 +77,53 @@ function loginExternal(id, name) {
 }
 
 const agentsDir = () => path.join(app.getPath('userData'), 'agents');
+
+// ---- Starta agenterna direkt (utan npm:s .cmd-filer) ----
+// På Windows går .cmd-omvägen via cmd.exe, som bl.a. har problem med å/ä/ö i sökvägar och med paket
+// vars installationsskript inte hann köras. Därför letar Väv upp agentens riktiga program och startar det själv.
+function readHead(f, n = 64) {
+  let fd; try { fd = fs.openSync(f, 'r'); const b = Buffer.alloc(n); const r = fs.readSync(fd, b, 0, n, 0); return b.subarray(0, r); } catch { return Buffer.alloc(0); } finally { if (fd !== undefined) try { fs.closeSync(fd); } catch { /* ok */ } }
+}
+function resolveEntry(id) {
+  const pkg = PACKAGES[id];
+  if (!pkg) return null;
+  const nm = path.join(agentsDir(), 'node_modules');
+  const dir = path.join(nm, ...pkg.split('/'));
+  let pj; try { pj = JSON.parse(fs.readFileSync(path.join(dir, 'package.json'), 'utf8')); } catch { return null; }
+  // Claude Code: det riktiga programmet ligger i plattformspaketet (installationsskriptet kopierar bara dit det)
+  if (id === 'claude' && process.platform === 'win32') {
+    const exe = path.join(nm, '@anthropic-ai', `claude-code-win32-${process.arch}`, 'claude.exe');
+    if (exists(exe)) return { kind: 'exe', file: exe };
+  }
+  // OpenCode: samma sak – programmet finns i plattformspaketet
+  if (id === 'opencode' && process.platform === 'win32') {
+    const exe = path.join(nm, `opencode-windows-${process.arch}`, 'bin', 'opencode.exe');
+    if (exists(exe) && readHead(exe)[0] === 0x4d) return { kind: 'exe', file: exe };
+  }
+  const bin = typeof pj.bin === 'string' ? pj.bin : (pj.bin?.[CMD[id]] || Object.values(pj.bin || {})[0]);
+  if (!bin) return null;
+  const file = path.join(dir, bin);
+  if (!exists(file)) return null;
+  const head = readHead(file);
+  if (head[0] === 0x4d && head[1] === 0x5a) return { kind: 'exe', file }; // Windows-program (MZ)
+  if (/\.(c|m)?js$/i.test(file) || /^#!.*\bnode\b/.test(head.toString('latin1'))) return { kind: 'node', file };
+  if (/^(echo|#!\/bin\/(ba)?sh)/.test(head.toString('latin1'))) return null; // platshållare – programmet saknas
+  return { kind: 'exe', file };
+}
+function systemNode() {
+  const dirs = (process.env.PATH || process.env.Path || '').split(path.delimiter);
+  for (const d of dirs) { const f = path.join(d, process.platform === 'win32' ? 'node.exe' : 'node'); if (exists(f)) return f; }
+  return null;
+}
+// { cmd, args, env } för att starta agenten direkt, eller null (då används vanliga PATH-vägen)
+function direct(id, args = []) {
+  if (process.platform !== 'win32' && !process.env.VAV_TEST_DIRECT) return null;
+  const e = resolveEntry(id);
+  if (!e) return null;
+  if (e.kind === 'exe') return { cmd: e.file, args, env: {} };
+  const node = systemNode();
+  return node ? { cmd: node, args: [e.file, ...args], env: {} } : { cmd: process.execPath, args: [e.file, ...args], env: { ELECTRON_RUN_AS_NODE: '1' } };
+}
 const binDir = () => path.join(agentsDir(), 'node_modules', '.bin');
 const shimDir = () => path.join(agentsDir(), 'node-shim');
 const npmCli = () => {
@@ -148,7 +199,7 @@ const installing = new Map(); // id -> child
 let queue = Promise.resolve(); // en npm-körning åt gången (annars krockar de i samma mapp)
 const pending = new Map(); // id -> Promise
 let finder = null;
-const isInstalled = (id) => !!finder?.(CMD[id], agentEnv());
+const isInstalled = (id) => (process.platform === 'win32' && PACKAGES[id] ? !!resolveEntry(id) : !!finder?.(CMD[id], agentEnv()));
 
 // Se till att en agent finns – laddas ner automatiskt första gången. Användaren behöver aldrig "installera".
 function ensure(id) {
@@ -186,7 +237,9 @@ async function install(id, _sender, quiet = false) {
     const env = { ...agentEnv(), ELECTRON_RUN_AS_NODE: '1', npm_config_update_notifier: 'false', npm_config_fund: 'false', npm_config_audit: 'false' };
     env.PATH = [shimDir(), env.PATH || env.Path].join(path.delimiter);
     // Sparas i agents/package.json – annars tar npm bort de andra agenterna vid nästa installation
-    const child = spawn(process.execPath, [cli, 'install', `${pkg}@latest`, '--loglevel', 'error'], { cwd: agentsDir(), env, windowsHide: true });
+    const broken = exists(path.join(agentsDir(), 'node_modules', ...pkg.split('/'), 'package.json'));
+    const args = [cli, 'install', `${pkg}@latest`, '--include=optional', '--loglevel', 'error', ...(broken && !quiet ? ['--force'] : [])];
+    const child = spawn(process.execPath, args, { cwd: agentsDir(), env, windowsHide: true });
     let log = '';
     if (!quiet) broadcast('agents:progress', { id, state: 'start', text: '' });
     const push = (d) => { log += d; if (!quiet) broadcast('agents:progress', { id, text: String(d).slice(-300) }); };
@@ -206,7 +259,7 @@ function status(findExecutable) {
   const env = agentEnv();
   const out = {};
   for (const id of Object.keys(LOGIN)) {
-    const installed = !!findExecutable(CMD[id], env);
+    const installed = process.platform === 'win32' && PACKAGES[id] ? !!resolveEntry(id) : !!findExecutable(CMD[id], env);
     let loggedIn = null;
     try { loggedIn = LOGGED_IN[id]?.() ?? null; } catch { loggedIn = null; }
     out[id] = { installed, loggedIn, canInstall: !!PACKAGES[id], loginCmd: LOGIN[id], installing: installing.has(id) || pending.has(id) };
@@ -259,4 +312,4 @@ function init({ findExecutable, saveKey, getSettings }) {
   ipcMain.handle('agents:openrouter', () => openRouterConnect(saveKey));
 }
 
-module.exports = { init, agentEnv, ensure, loggedIn, sacOn, canInstall: (id) => !!PACKAGES[id] };
+module.exports = { init, agentEnv, ensure, loggedIn, sacOn, direct, resolveEntry, canInstall: (id) => !!PACKAGES[id] };

@@ -236,7 +236,7 @@ async function runCli(p, opts) {
   const { runId } = opts;
   const emit = (ev) => send('agent:event', { runId, ...ev });
   // Agenten laddas ner automatiskt första gången den används
-  if (!P.findExecutable(p.cmd, A.agentEnv()) && A.canInstall(p.id)) {
+  if (A.canInstall(p.id) && (process.platform === 'win32' ? !A.direct(p.id) : !P.findExecutable(p.cmd, A.agentEnv()))) {
     let stop = false;
     runs.set(runId, { cancel: () => { stop = true; } });
     emit({ type: 'status', value: `Gör i ordning ${p.name} – första gången tar det en liten stund…` });
@@ -250,7 +250,10 @@ async function runCli(p, opts) {
   const cwd = opts.cwd && fs.existsSync(opts.cwd) ? opts.cwd : os.homedir();
   let child;
   try {
-    child = spawn(inv.cmd, inv.args, { cwd, env: A.agentEnv({ ...process.env, FORCE_COLOR: '0', NO_COLOR: '1' }), windowsHide: true });
+    // Windows: starta agentens riktiga program direkt (inte via npm:s .cmd-fil och cmd.exe)
+    const d = inv.cmd === p.cmd ? A.direct(p.id, inv.args) : null;
+    const env = A.agentEnv({ ...process.env, FORCE_COLOR: '0', NO_COLOR: '1', ...(d?.env || {}) });
+    child = d ? require('child_process').spawn(d.cmd, d.args, { cwd, env, windowsHide: true }) : spawn(inv.cmd, inv.args, { cwd, env, windowsHide: true });
   } catch (err) {
     emit({ type: 'error', value: `Kunde inte starta ${inv.cmd}: ${err.message}` }); emit({ type: 'done' }); return;
   }
@@ -318,9 +321,10 @@ async function runHttp(p, opts) {
     for (;;) {
       tried.push(model);
       res = await fetch(url, { method: 'POST', headers, signal: ctrl.signal, body: JSON.stringify({ model, messages, stream: true }) });
-      if (res.ok || ![400, 402, 403, 404].includes(res.status) || tried.length >= 4) break;
+      if (res.ok || ![400, 402, 403, 404, 429, 503].includes(res.status) || tried.length >= 4) break;
       const body = await res.clone().text().catch(() => '');
-      if (!/model/i.test(body)) break;
+      // Fel modell, eller just den modellen är överbelastad → prova nästa
+      if (![429, 503].includes(res.status) && !/model/i.test(body)) break;
       const next = p.models.find((m) => !tried.includes(m));
       if (!next) break;
       model = next;
@@ -331,7 +335,7 @@ async function runHttp(p, opts) {
       let why = '';
       if (res.status === 401 || res.status === 403) why = key ? 'Nyckeln godtogs inte – kolla den under Inställningar → Leverantörer.' : 'Den här tjänsten kräver en (gratis) nyckel – lägg in den under Inställningar → Leverantörer.';
       else if (res.status === 402) why = 'Krediterna är slut hos tjänsten.';
-      else if (res.status === 429) why = 'För många förfrågningar just nu – vänta en stund och försök igen.';
+      else if (res.status === 429) why = 'För många förfrågningar just nu – vänta en stund, eller välj en annan AI uppe till höger (t.ex. Claude Code eller Poe).';
       throw new Error(`${p.name}: ${why || 'HTTP ' + res.status}${t && !why ? '\n' + t.slice(0, 300) : ''}`);
     }
     const ctype = res.headers.get('content-type') || '';
