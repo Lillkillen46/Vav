@@ -4,6 +4,59 @@
 
 En lugn, oändlig canvas för AI-agenter, för Windows och Linux (och macOS). Kör Claude Code, Codex, Gemini, Copilot, Ollama och gratismodeller sida vid sida, koppla ihop dem i flöden och låt den inbyggda assistenten bygga om arbetsytan åt dig.
 
+## Ladda ner
+
+Senaste versionen finns alltid under **[Releases → Latest](https://github.com/Lillkillen46/Vav/releases/latest)**.
+
+| System | Fil |
+| --- | --- |
+| Linux (x86_64) | `Vav-<version>-x86_64.AppImage` |
+| Windows (x64) | `Vav-<version>-x64.zip` |
+
+(`vav-app-<version>.zip` är bara appkoden som autouppdateringen använder – den behöver du inte ladda ner.)
+
+### Linux – AppImage
+
+**1. Ladda ner**
+
+Antingen från [Releases → Latest](https://github.com/Lillkillen46/Vav/releases/latest) (klicka på filen som slutar på `.AppImage`), eller i terminalen:
+
+```bash
+curl -s https://api.github.com/repos/Lillkillen46/Vav/releases/latest \
+  | grep -o 'https://[^"]*x86_64\.AppImage' | head -n 1 \
+  | xargs curl -L -o Vav.AppImage
+```
+
+**2. Gör filen körbar och starta**
+
+```bash
+chmod +x Vav.AppImage
+./Vav.AppImage
+```
+
+(I en filhanterare: högerklicka på filen → *Egenskaper* → *Rättigheter* → bocka i *Tillåt att köra som program*, och dubbelklicka.)
+
+**3. Installera (valfritt men rekommenderat)**
+
+Första gången Väv startar visas en installationsguide. Välj *Installera* så kopieras Väv till `~/.local/bin/Vav.AppImage`, hamnar i programmenyn och kan få en genväg på skrivbordet och starta automatiskt. Därefter kan du ta bort filen du laddade ner. Väv uppdaterar sig själv efter det.
+
+**Om den inte startar**
+
+- *"AppImages require FUSE to run"* / `libfuse.so.2` saknas – installera FUSE 2:
+  - Arch / CachyOS / Manjaro: `sudo pacman -S fuse2`
+  - Ubuntu 24.04 och nyare: `sudo apt install libfuse2t64`
+  - Ubuntu 22.04 / Debian: `sudo apt install libfuse2`
+  - Fedora: `sudo dnf install fuse-libs`
+  - eller kör utan FUSE: `./Vav.AppImage --appimage-extract-and-run`
+- *"The SUID sandbox helper binary was found, but is not configured correctly"* (t.ex. Ubuntu 24.04) – starta med `./Vav.AppImage --no-sandbox`.
+
+### Windows – zip
+
+1. Ladda ner `Vav-<version>-x64.zip` från [Releases → Latest](https://github.com/Lillkillen46/Vav/releases/latest).
+2. Har du Smart appkontroll på: högerklicka på zip-filen → *Egenskaper* → bocka i *Avblockera* → *OK* innan du packar upp.
+3. Packa upp och starta `Väv.exe`.
+4. Välj *Installera* i guiden som visas – då hamnar Väv i Start-menyn (och på skrivbordet om du vill) och syns under *Appar* i Windows-inställningarna, där det också kan avinstalleras.
+
 ## Funktioner
 
 - **Canvas** – chattar, anteckningar, live-kort, webbsidor, text och ramar som kort. Panorera, zooma, ändra storlek, öppna vad som helst i egen flik.
@@ -32,12 +85,13 @@ En lugn, oändlig canvas för AI-agenter, för Windows och Linux (och macOS). K�
 | Typ | Källor |
 | --- | --- |
 | Dina prenumerationer (CLI) | Claude Code, Codex CLI, Gemini CLI, GitHub Copilot CLI, Cursor Agent, Qwen Code, OpenCode |
-| Gratis utan inloggning | Pollinations, LLM7 |
+| Gratis utan inloggning | LLM7 |
 | Lokalt | Ollama |
-| Gratis nyckel | OpenRouter (`:free`-modeller), Groq, Google AI Studio |
+| Gratis nyckel | Pollinations, OpenRouter (`:free`-modeller), Groq, Google AI Studio |
+| Med prenumeration/nyckel | Poe (Claude, GPT, Gemini, Grok m.fl. med en nyckel) |
 | Egna | Valfritt OpenAI-kompatibelt API, valfritt CLI-kommando |
 
-CLI-agenterna använder din egen inloggning. Logga in en gång i terminalen (`claude`, `codex login`, `gemini` …). Inget går via någon server; nycklar sparas krypterat lokalt.
+CLI-agenterna laddas ner av Väv själv – du behöver bara trycka *Logga in* under Inställningar → Leverantörer. Inget går via någon server; nycklar sparas krypterat lokalt.
 
 ## Valvet (allt är vanliga filer)
 
@@ -54,18 +108,16 @@ Väv/
   .vav/                ← appens tillstånd, papperskorg, assistentens filer
 ```
 
-## Kom igång
+## Utveckla Väv
 
 ```bash
 npm install
 npm run dev          # utveckling (Vite + Electron)
 npm start            # bygg och kör
 npm test             # tester
-npm run dist:win     # Windows-installerare + portable i release/
-npm run dist:linux   # AppImage + .deb i release/
+npm run dist:win     # Windows-zip i release/
+npm run dist:linux   # AppImage i release/
 ```
-
-På CachyOS/Arch: kör AppImage direkt, eller `npm start`.
 
 ## Autostart och autouppdatering
 
