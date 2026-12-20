@@ -104,13 +104,13 @@ async function buildDevTeam(fromPath) {
   const node = (type, dx, dy, extra) => s.addNode(path, type, { x: at.x + dx, y: at.y + dy }, extra);
 
   const start = await node('start', -1160, -180, { prompt: '' });
-  const nPrompt = await node('chat', -660, -360, role('Promptskrivare', first('poe', 'codex', 'claude'), TEAM.prompt, 'gpt'));
+  const nPrompt = await node('chat', -660, -360, role('Promptskrivare', first('codex', 'poe', 'gemini', 'claude'), TEAM.prompt, 'gpt'));
   const nArch = await node('chat', -140, -360, role('Arkitekt', first('codex', 'claude'), TEAM.arch, 'gpt'));
-  const nPlan = await node('chat', 380, -360, role('Plangranskare', first('poe', 'gemini', 'claude'), TEAM.planReview, 'gemini'));
+  const nPlan = await node('chat', 380, -360, role('Plangranskare', first('gemini', 'poe', 'claude'), TEAM.planReview, 'gemini'));
   const nCode = await node('chat', -140, 340, role('Kodare', 'claude', TEAM.code, 'gpt', { permission: 'full' }));
-  const nBugs = await node('chat', 380, 340, role('Buggjägare', first('poe', 'codex', 'claude'), TEAM.bugs, 'codex'));
-  const nRev = await node('chat', 900, 340, role('Slutgranskare', first('poe', 'gemini', 'claude'), TEAM.review, 'gemini'));
-  const nJudge = await node('chat', 1420, -10, role('Domare', first('poe', 'codex', 'claude'), TEAM.judge, 'gpt'));
+  const nBugs = await node('chat', 380, 340, role('Buggjägare', first('codex', 'poe', 'claude'), TEAM.bugs, 'codex'));
+  const nRev = await node('chat', 900, 340, role('Slutgranskare', first('gemini', 'poe', 'claude'), TEAM.review, 'gemini'));
+  const nJudge = await node('chat', 1420, -10, role('Domare', first('codex', 'gemini', 'poe', 'claude'), TEAM.judge, 'gpt'));
   const c = useStore.getState().canvases[path];
   const e = (a, b, { mode = 'direct', rule = '' } = {}) => ({ id: Math.random().toString(36).slice(2, 10), source: a.id, target: b.id, sourceHandle: 'out', targetHandle: 'in', label: mode === 'all' ? 'vänta på alla' : rule ? '⚙ ' + rule.slice(0, 24) : undefined, data: { rule, mode } });
   s.setCanvas(path, { ...c, edges: [...c.edges,

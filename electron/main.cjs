@@ -334,7 +334,7 @@ async function runHttp(p, opts) {
       const t = await res.text().catch(() => '');
       let why = '';
       if (res.status === 401 || res.status === 403) why = key ? 'Nyckeln godtogs inte – kolla den under Inställningar → Leverantörer.' : 'Den här tjänsten kräver en (gratis) nyckel – lägg in den under Inställningar → Leverantörer.';
-      else if (res.status === 402) why = 'Krediterna är slut hos tjänsten.';
+      else if (res.status === 402) why = `Poängen/krediterna räcker inte hos ${p.name} för den här modellen. Fyll på, vänta tills de förnyas, eller välj en billigare modell eller en annan AI uppe till höger.`;
       else if (res.status === 429) why = 'För många förfrågningar just nu – vänta en stund, eller välj en annan AI uppe till höger (t.ex. Claude Code eller Poe).';
       throw new Error(`${p.name}: ${why || 'HTTP ' + res.status}${t && !why ? '\n' + t.slice(0, 300) : ''}`);
     }
