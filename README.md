@@ -17,6 +17,34 @@ Senaste versionen finns alltid under **[Releases → Latest](https://github.com/
 
 ### Linux – AppImage
 
+**Allt i ett kommando** (laddar ner och lägger Väv i programmenyn med ikon – ingen klickning behövs):
+
+```bash
+mkdir -p ~/.local/bin ~/.local/share/applications ~/.local/share/icons/hicolor/256x256/apps
+curl -s https://api.github.com/repos/Lillkillen46/Vav/releases/latest \
+  | grep -o 'https://[^"]*x86_64\.AppImage' | head -n 1 \
+  | xargs curl -L -o ~/.local/bin/Vav.AppImage
+chmod +x ~/.local/bin/Vav.AppImage
+curl -L -o ~/.local/share/icons/hicolor/256x256/apps/vav.png \
+  https://raw.githubusercontent.com/Lillkillen46/Vav/main/electron/assets/icon.png
+cat > ~/.local/share/applications/vav.desktop <<EOF
+[Desktop Entry]
+Type=Application
+Name=Väv
+Comment=Canvas för AI-agenter
+Exec="$HOME/.local/bin/Vav.AppImage" %U
+Icon=vav
+Terminal=false
+Categories=Development;Utility;
+StartupWMClass=Väv
+EOF
+update-desktop-database ~/.local/share/applications 2>/dev/null || true
+```
+
+Starta sedan Väv från programmenyn. Väv uppdaterar sig själv.
+
+Eller steg för steg:
+
 **1. Ladda ner**
 
 Antingen från [Releases → Latest](https://github.com/Lillkillen46/Vav/releases/latest) (klicka på filen som slutar på `.AppImage`), eller i terminalen:
